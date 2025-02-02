@@ -181,7 +181,8 @@
     <string name="vpn_app_type_other">Other</string>
     <string name="vpn_core_type_unknown">Unknown</string>
     <string name="no_updates_available">No updates available</string>
-    <string name="sponsor">Sponsor</string>
+    <string name="logs">Logs</string>
+    <string name="access_key">Access key</string>
     <string name="sponsor_message">If I\'ve defended your modern life, please consider sponsoring me.</string>
     <string name="action_start">Start</string>
     <string name="location_permission_title">Location permission</string>
