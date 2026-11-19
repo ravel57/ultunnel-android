@@ -31,9 +31,7 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FilterAlt
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.SettingsRemote
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
@@ -64,7 +62,6 @@ import ru.ravel.ultunnel.compose.theme.LocalStatusColors
 import ru.ravel.ultunnel.compose.topbar.LocalScaffoldPadding
 import ru.ravel.ultunnel.compose.topbar.OverrideTopBar
 import ru.ravel.ultunnel.database.Settings
-import ru.ravel.ultunnel.update.UpdateState
 import ru.ravel.ultunnel.utils.HookModuleUpdateNotifier
 import ru.ravel.ultunnel.utils.HookStatusClient
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -84,7 +81,6 @@ fun SettingsScreen(navController: NavController) {
 
 	val context = LocalContext.current
 	val scope = rememberCoroutineScope()
-	val hasUpdate by UpdateState.hasUpdate
 	val hookStatus by HookStatusClient.status.collectAsState()
 	val hasPendingPrivilegeDowngrade = HookModuleUpdateNotifier.isDowngrade(hookStatus)
 	val hasPendingPrivilegeUpdate = HookModuleUpdateNotifier.isUpgrade(hookStatus)
@@ -214,35 +210,6 @@ fun SettingsScreen(navController: NavController) {
 				ListItem(
 					headlineContent = {
 						Text(
-							stringResource(R.string.title_app_settings),
-							style = MaterialTheme.typography.bodyLarge,
-						)
-					},
-					leadingContent = {
-						Icon(
-							imageVector = Icons.Outlined.Info,
-							contentDescription = null,
-							tint = MaterialTheme.colorScheme.primary,
-						)
-					},
-					trailingContent = {
-						if (hasUpdate) {
-							Badge(containerColor = MaterialTheme.colorScheme.primary)
-						}
-					},
-					modifier =
-						Modifier
-							.clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-							.clickable { navController.navigate("settings/app") },
-					colors =
-						ListItemDefaults.colors(
-							containerColor = Color.Transparent,
-						),
-				)
-
-				ListItem(
-					headlineContent = {
-						Text(
 							stringResource(R.string.app_update_title),
 							style = MaterialTheme.typography.bodyLarge,
 						)
@@ -265,7 +232,10 @@ fun SettingsScreen(navController: NavController) {
 							Badge(containerColor = MaterialTheme.colorScheme.primary)
 						}
 					},
-					modifier = Modifier.clickable { navController.navigate("settings/app_update") },
+					modifier =
+						Modifier
+							.clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+							.clickable { navController.navigate("settings/app_update") },
 					colors = ListItemDefaults.colors(containerColor = Color.Transparent),
 				)
 
@@ -353,29 +323,6 @@ fun SettingsScreen(navController: NavController) {
 					},
 					modifier = Modifier.clickable { navController.navigate("settings/routing") },
 					colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-				)
-
-				ListItem(
-					headlineContent = {
-						Text(
-							stringResource(R.string.remote_control),
-							style = MaterialTheme.typography.bodyLarge,
-						)
-					},
-					leadingContent = {
-						Icon(
-							imageVector = Icons.Outlined.SettingsRemote,
-							contentDescription = null,
-							tint = MaterialTheme.colorScheme.primary,
-						)
-					},
-					modifier =
-					Modifier
-						.clickable { navController.navigate("settings/remote_control") },
-					colors =
-					ListItemDefaults.colors(
-						containerColor = Color.Transparent,
-					),
 				)
 
 				ListItem(
