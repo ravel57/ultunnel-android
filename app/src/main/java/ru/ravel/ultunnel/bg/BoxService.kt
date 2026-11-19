@@ -48,6 +48,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import ru.ravel.ultunnel.utils.ProfileCheckConfigBuilder
+import ru.ravel.ultunnel.utils.RoutingConfig
+import ru.ravel.ultunnel.utils.ProfileRanking
 import java.util.concurrent.atomic.AtomicLong
 import ru.ravel.ultunnel.Application
 import ru.ravel.ultunnel.R
@@ -89,6 +91,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 					ProxyService::class.java
 				} else {
 					withContext(Dispatchers.IO) {
+						runCatching { ProfileRanking.applyAutoBest() }
 						Settings.rebuildServiceMode()
 					}
 					Settings.serviceClass()
@@ -124,9 +127,17 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 		recoverConnection(valid)
 	}
 
-	private fun monitoredContent(content: String): String {
+	private fun monitoredContent(rawContent: String): String {
 		healthPort = null
-		if (configCheckMode || !Settings.autoRecoveryEnabled) return content
+		if (configCheckMode) return rawContent
+		// Локальная сеть и домены мимо VPN, режим «только выбранные домены через VPN».
+		val content = try {
+			RoutingConfig.apply(rawContent)
+		} catch (e: Exception) {
+			Log.w(TAG, "Routing options not applied: ${e.javaClass.simpleName}: ${e.message}")
+			rawContent
+		}
+		if (!Settings.autoRecoveryEnabled) return content
 		return try {
 			val prepared = RecoveryConfig.prepare(content)
 			healthPort = prepared.port
@@ -160,9 +171,15 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 			}.getOrDefault(false)
 		}
 		if (candidates.isEmpty() || !allowed()) return@withLock false
+		// С автовыбором замену ищем в порядке рейтинга последней проверки.
+		val ordered = if (Settings.autoBestServer) {
+			ProfileRanking.order(candidates, ProfileRanking.names()) { it.name }
+		} else {
+			candidates
+		}
 		// Bound memory use; subsequent failed rounds continue with the next batch.
-		val batch = (candidates.drop(recoveryCursor % candidates.size) +
-			candidates.take(recoveryCursor % candidates.size)).take(9)
+		val batch = (ordered.drop(recoveryCursor % ordered.size) +
+			ordered.take(recoveryCursor % ordered.size)).take(9)
 		recoveryCursor = (recoveryCursor + batch.size) % candidates.size
 		val checks = ProfileCheckConfigBuilder.build(batch)
 		val checkContent = checks.content ?: return@withLock false
@@ -214,6 +231,11 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 			if (committed) {
 				Settings.dataStore.flush()
 				Log.i(TAG, "Automatic recovery selected profile $winner")
+				EventNotifier.notify(
+					EventNotifier.ID_SERVER_SWITCHED,
+					service.getString(R.string.event_server_switched_title),
+					service.getString(R.string.event_server_switched_text, profile.name),
+				)
 			}
 			committed
 		} finally {
@@ -524,6 +546,13 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 	}
 
 	private suspend fun stopAndAlert(type: Alert, message: String? = null) {
+		if (!configCheckMode && serviceWanted) {
+			EventNotifier.notify(
+				EventNotifier.ID_VPN_STOPPED,
+				service.getString(R.string.event_vpn_stopped_title),
+				message?.lineSequence()?.firstOrNull()?.take(200) ?: service.getString(R.string.event_vpn_stopped_text),
+			)
+		}
 		serviceWanted = false
 		recovery.stop()
 		Settings.startedByUser = false

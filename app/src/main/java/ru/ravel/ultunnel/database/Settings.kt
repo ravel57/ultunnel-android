@@ -139,6 +139,51 @@ object Settings {
 
 	var accessKey by dataStore.string(SettingsKey.ACCESS_KEY) { "" }
 
+	/** Последние результаты замера пинга/скорости серверов (JSON, см. ServerRatingManager). */
+	var serverRatingResults by dataStore.string(SettingsKey.SERVER_RATING_RESULTS) { "" }
+
+	/** Подключаться к лучшему серверу по последней проверке и переключаться на следующий при сбое. */
+	var autoBestServer by dataStore.boolean(SettingsKey.AUTO_BEST_SERVER) { false }
+
+	/** Имена профилей от лучшего к худшему (JSON-массив), см. ProfileRanking. */
+	var profileRanking by dataStore.string(SettingsKey.PROFILE_RANKING) { "" }
+
+	/** Подключаться сразу после запуска приложения. */
+	var connectOnLaunch by dataStore.boolean(SettingsKey.CONNECT_ON_LAUNCH) { false }
+
+	/** Уведомления о событиях: смена сервера, разрыв, обновления. */
+	var eventNotifications by dataStore.boolean(SettingsKey.EVENT_NOTIFICATIONS) { true }
+
+	/** Фоновое обновление списка серверов с admin.ultunnel.ru. */
+	var subscriptionAutoUpdate by dataStore.boolean(SettingsKey.SUBSCRIPTION_AUTO_UPDATE) { true }
+	var subscriptionUpdateHours by dataStore.int(SettingsKey.SUBSCRIPTION_UPDATE_HOURS) { 6 }
+
+	/** Время (мс) последнего успешного обновления списка серверов. */
+	var subscriptionUpdatedAt by dataStore.long(SettingsKey.SUBSCRIPTION_UPDATED_AT) { 0L }
+
+	/** Локальная сеть (192.168/16, 10/8, 172.16/12 и т.п.) всегда напрямую, мимо VPN. */
+	var bypassLan by dataStore.boolean(SettingsKey.BYPASS_LAN) { true }
+
+	/** Через VPN идут только домены из [proxyDomains], остальное — напрямую. */
+	var domainSplitEnabled by dataStore.boolean(SettingsKey.DOMAIN_SPLIT_ENABLED) { false }
+	var proxyDomains by dataStore.stringSet(SettingsKey.PROXY_DOMAINS) { emptySet() }
+
+	/** Домены, которые всегда идут напрямую, мимо VPN. */
+	var directDomains by dataStore.stringSet(SettingsKey.DIRECT_DOMAINS) { emptySet() }
+
+	/** Скачивать и устанавливать обновления приложения с apk.ultunnel.ru без вопросов. */
+	var appAutoUpdate by dataStore.boolean(SettingsKey.APP_AUTO_UPDATE) { true }
+	var appUpdateCheckedAt by dataStore.long(SettingsKey.APP_UPDATE_CHECKED_AT) { 0L }
+
+	/** Версия, установку которой уже пробовали автоматически (защита от цикла). */
+	var appUpdateAttemptedVersion by dataStore.string(SettingsKey.APP_UPDATE_ATTEMPTED_VERSION) { "" }
+
+	/** VPN был включён перед установкой обновления — подключиться после замены пакета. */
+	var resumeVpnAfterUpdate by dataStore.boolean(SettingsKey.RESUME_VPN_AFTER_UPDATE) { false }
+
+	/** versionCode при прошлом запуске — чтобы сообщить об успешном обновлении. */
+	var lastRunVersionCode by dataStore.int(SettingsKey.LAST_RUN_VERSION_CODE) { 0 }
+
 	fun serviceClass(): Class<*> = when (serviceMode) {
 		ServiceMode.VPN -> VPNService::class.java
 		else -> ProxyService::class.java

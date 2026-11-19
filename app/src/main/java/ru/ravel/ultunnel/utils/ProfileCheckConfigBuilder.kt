@@ -3,6 +3,7 @@ package ru.ravel.ultunnel.utils
 import io.nekohasekai.libbox.Libbox
 import org.json.JSONArray
 import org.json.JSONObject
+import ru.ravel.ultunnel.utils.speedtest.IperfSessionEndpoint
 import ru.ravel.ultunnel.database.Profile
 import java.io.File
 
@@ -27,12 +28,14 @@ object ProfileCheckConfigBuilder {
 		val ports: Map<Long, Int>,
 		/** profileId -> текст ошибки подготовки конфига. */
 		val errors: Map<Long, String>,
+		val panelSNIs: Map<Long, String> = emptyMap(),
 	)
 
 	private class PreparedProfile(
 		val outbounds: List<JSONObject>,
 		val endpoints: List<JSONObject>,
 		val mainTag: String,
+		val panelSNI: String?,
 	)
 
 	fun build(profiles: List<Profile>): Result {
@@ -66,12 +69,14 @@ object ProfileCheckConfigBuilder {
 			content = assemble(prepared, ports).toString(),
 			ports = ports,
 			errors = errors,
+            panelSNIs = prepared.mapNotNull { (id, item) -> item.panelSNI?.let { id to it } }.toMap(),
 		)
 	}
 
 	private fun prepareProfile(profile: Profile): PreparedProfile {
 		val config = MobileProfileConfig.normalize(JSONObject(File(profile.typed.path).readText()))
 		val prefix = "p${profile.id}-"
+        val panelSNI = IperfSessionEndpoint.sniFromConfig(config.toString())
 
 		val rawOutbounds = config.optJSONArray("outbounds").toObjectList()
 			.filter { it.optString("type") !in IGNORED_OUTBOUND_TYPES }
@@ -135,6 +140,7 @@ object ProfileCheckConfigBuilder {
 			outbounds = rawOutbounds.filter { it.optString("tag") in reachable }.map(::rewrite),
 			endpoints = rawEndpoints.filter { it.optString("tag") in reachable }.map(::rewrite),
 			mainTag = prefix + mainTag,
+            panelSNI = panelSNI,
 		)
 	}
 

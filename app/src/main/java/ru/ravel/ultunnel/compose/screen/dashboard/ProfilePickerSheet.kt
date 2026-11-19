@@ -1,14 +1,10 @@
 package ru.ravel.ultunnel.compose.screen.dashboard
 
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,44 +12,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.NetworkCheck
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.IosShare
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.lerp
@@ -62,19 +38,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.nekohasekai.libbox.Libbox
-import io.nekohasekai.libbox.ProfileContent
 import ru.ravel.ultunnel.R
-import ru.ravel.ultunnel.compose.component.qr.QRCodeDialog
-import ru.ravel.ultunnel.compose.util.ProfileIcons
-import ru.ravel.ultunnel.compose.util.QRCodeGenerator
+import ru.ravel.ultunnel.compose.screen.rating.ServerMeasurementControls
+import ru.ravel.ultunnel.compose.screen.rating.ServerMeasurementSummary
+import ru.ravel.ultunnel.compose.screen.rating.ratingRanks
+import ru.ravel.ultunnel.utils.speedtest.MeasureState
+import ru.ravel.ultunnel.utils.speedtest.ServerMeasurement
+import ru.ravel.ultunnel.utils.speedtest.ServerRatingManager
 import ru.ravel.ultunnel.compose.util.RelativeTimeFormatter
 import ru.ravel.ultunnel.database.Profile
 import ru.ravel.ultunnel.database.TypedProfile
-import ru.ravel.ultunnel.ktx.shareProfile
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
@@ -84,20 +57,40 @@ fun ProfilePickerSheet(
     profiles: List<Profile>,
     selectedProfileId: Long,
     onProfileSelected: (Profile) -> Unit,
-    onProfileEdit: (Profile) -> Unit,
-    onProfileDelete: (Profile) -> Unit,
     onProfileMove: (Int, Int) -> Unit,
     onDismiss: () -> Unit,
-    checkingProfiles: Boolean = false,
-    checkResults: Map<Long, ProfileCheckResult> = emptyMap(),
-    onCheckProfiles: () -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
 
-    var showQRCodeDialog by remember { mutableStateOf(false) }
-    var qrCodeProfile by remember { mutableStateOf<Profile?>(null) }
+
+    // Замеры доступны прямо в списке профилей.
+    val rating by ServerRatingManager.state.collectAsState()
+    LaunchedEffect(profiles, rating.running) { ServerRatingManager.refresh() }
+    val measurements = remember(rating.results) { rating.results.associateBy { it.profileId } }
+    val ranks = remember(rating.results) { ratingRanks(rating.results) }
+
+    // Есть результаты замера — показываем профили по рейтингу: сначала по месту,
+    // затем неизмеренные (в исходном порядке), в конце недоступные.
+    // Перетаскивание в таком порядке не имеет смысла и отключается.
+    val sortByRating = ranks.isNotEmpty()
+    val displayedProfiles = remember(profiles, ranks, measurements) {
+        if (!sortByRating) {
+            profiles
+        } else {
+            profiles.sortedWith(
+                compareBy<Profile>(
+                    { profile ->
+                        when {
+                            ranks[profile.id] != null -> 0
+                            measurements[profile.id]?.state == MeasureState.Failed -> 2
+                            else -> 1
+                        }
+                    },
+                    { profile -> ranks[profile.id] ?: Int.MAX_VALUE },
+                ),
+            )
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -122,37 +115,14 @@ fun ProfilePickerSheet(
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                     )
-                    val finished = checkResults.values.filter { it.state != ProfileCheckState.Checking }
-                    if (finished.isNotEmpty()) {
-                        val working = finished.count { it.state == ProfileCheckState.Success }
-                        Text(
-                            text = "Работают: $working из ${checkResults.size}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-
-                TextButton(
-                    onClick = onCheckProfiles,
-                    enabled = !checkingProfiles && profiles.isNotEmpty(),
-                ) {
-                    if (checkingProfiles) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.NetworkCheck,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (checkingProfiles) "Проверка..." else "Проверить")
                 }
             }
+
+            ServerMeasurementControls(
+                state = rating,
+                hasProfiles = profiles.isNotEmpty(),
+                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
+            )
 
             val lazyListState = rememberLazyListState()
             val reorderableLazyListState =
@@ -168,7 +138,7 @@ fun ProfilePickerSheet(
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                itemsIndexed(profiles, key = { _, profile -> profile.id }) { _, profile ->
+                itemsIndexed(displayedProfiles, key = { _, profile -> profile.id }) { _, profile ->
                     ReorderableItem(
                         reorderableLazyListState,
                         key = profile.id,
@@ -177,26 +147,13 @@ fun ProfilePickerSheet(
                             profile = profile,
                             isSelected = profile.id == selectedProfileId,
                             isDragging = isDragging,
-                            checkResult = checkResults[profile.id],
+                            enabled = !rating.running,
+                            measurement = measurements[profile.id],
                             onSelect = {
                                 onProfileSelected(profile)
                                 onDismiss()
                             },
-                            onEdit = { onProfileEdit(profile) },
-                            onShare = {
-                                coroutineScope.launch(Dispatchers.IO) {
-                                    try {
-                                        context.shareProfile(profile)
-                                    } catch (_: Exception) {
-                                    }
-                                }
-                            },
-                            onShareURL = {
-                                qrCodeProfile = profile
-                                showQRCodeDialog = true
-                            },
-                            onDelete = { onProfileDelete(profile) },
-                            modifier = Modifier.longPressDraggableHandle(),
+                            modifier = if (sortByRating || rating.running) Modifier else Modifier.longPressDraggableHandle(),
                         )
                     }
                 }
@@ -204,43 +161,6 @@ fun ProfilePickerSheet(
         }
     }
 
-    if (showQRCodeDialog && qrCodeProfile != null) {
-        val profile = qrCodeProfile!!
-        val link = remember(profile) {
-            Libbox.generateRemoteProfileImportLink(
-                profile.name,
-                profile.typed.remoteURL,
-            )
-        }
-        val qrBitmap = QRCodeGenerator.rememberPrimaryBitmap(link, backgroundColor = MaterialTheme.colorScheme.surface)
-
-        QRCodeDialog(
-            bitmap = qrBitmap,
-            onDismiss = {
-                showQRCodeDialog = false
-                qrCodeProfile = null
-            },
-        )
-    }
-}
-
-private suspend fun createProfileContent(profile: Profile): ByteArray {
-    val content = ProfileContent()
-    content.name = profile.name
-    when (profile.typed.type) {
-        TypedProfile.Type.Local -> {
-            content.type = Libbox.ProfileTypeLocal
-        }
-        TypedProfile.Type.Remote -> {
-            content.type = Libbox.ProfileTypeRemote
-        }
-    }
-    content.config = java.io.File(profile.typed.path).readText()
-    content.remotePath = profile.typed.remoteURL
-    content.autoUpdate = profile.typed.autoUpdate
-    content.autoUpdateInterval = profile.typed.autoUpdateInterval
-    content.lastUpdated = profile.typed.lastUpdated.time
-    return content.encode()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -249,18 +169,12 @@ private fun ProfilePickerRow(
     profile: Profile,
     isSelected: Boolean,
     isDragging: Boolean,
-    checkResult: ProfileCheckResult?,
+    enabled: Boolean,
+    measurement: ServerMeasurement?,
     onSelect: () -> Unit,
-    onEdit: () -> Unit,
-    onShare: () -> Unit,
-    onShareURL: () -> Unit,
-    onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var showMenu by remember { mutableStateOf(false) }
-    var expandedShareSubmenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
 
     val animatedElevation by animateFloatAsState(
         targetValue = when {
@@ -272,38 +186,9 @@ private fun ProfilePickerRow(
         label = "Elevation",
     )
 
-    val saveFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
-    ) { uri ->
-        if (uri != null) {
-            coroutineScope.launch(Dispatchers.IO) {
-                try {
-                    val profileData = createProfileContent(profile)
-                    context.contentResolver.openOutputStream(uri)?.use { outputStream ->
-                        outputStream.write(profileData)
-                    }
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.success_profile_saved),
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                } catch (e: Exception) {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.failed_save_profile, e.message),
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                }
-            }
-        }
-    }
-
     Surface(
         onClick = onSelect,
+        enabled = enabled,
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(8.dp),
         color = when {
@@ -335,19 +220,6 @@ private fun ProfilePickerRow(
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val profileIcon =
-                ProfileIcons.getIconById(profile.icon)
-                    ?: Icons.AutoMirrored.Default.InsertDriveFile
-
-            Icon(
-                imageVector = profileIcon,
-                contentDescription = null,
-                modifier = Modifier.size(24.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Spacer(modifier = Modifier.width(12.dp))
-
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -361,21 +233,19 @@ private fun ProfilePickerRow(
                     overflow = TextOverflow.Ellipsis,
                 )
 
-                Text(
-                    text = when (profile.typed.type) {
-                        TypedProfile.Type.Local -> stringResource(R.string.profile_type_local)
-                        TypedProfile.Type.Remote -> stringResource(
+                if (profile.typed.type == TypedProfile.Type.Remote) {
+                    Text(
+                        text = stringResource(
                             R.string.profile_type_remote_updated,
                             RelativeTimeFormatter.format(context, profile.typed.lastUpdated),
-                        )
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                )
-
-                if (checkResult != null) {
-                    ProfileCheckStatusLine(checkResult)
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    )
                 }
+
+                ServerMeasurementSummary(measurement)
+
             }
 
             Row(
@@ -391,184 +261,7 @@ private fun ProfilePickerRow(
                 } else {
                     Spacer(modifier = Modifier.size(24.dp))
                 }
-
-                Box {
-                    IconButton(
-                        onClick = {
-                            showMenu = true
-                            expandedShareSubmenu = false
-                        },
-                        modifier = Modifier.size(32.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.MoreVert,
-                            contentDescription = stringResource(R.string.more_options),
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-
-                    DropdownMenu(
-                        expanded = showMenu,
-                        onDismissRequest = {
-                            showMenu = false
-                            expandedShareSubmenu = false
-                        },
-                        modifier = Modifier.widthIn(min = 200.dp),
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.edit)) },
-                            onClick = {
-                                showMenu = false
-                                onEdit()
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            },
-                        )
-
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.menu_share)) },
-                            onClick = {
-                                expandedShareSubmenu = !expandedShareSubmenu
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.IosShare,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            },
-                            trailingIcon = {
-                                Icon(
-                                    imageVector = if (expandedShareSubmenu) {
-                                        Icons.Default.ExpandLess
-                                    } else {
-                                        Icons.Default.ExpandMore
-                                    },
-                                    contentDescription = null,
-                                )
-                            },
-                        )
-
-                        if (expandedShareSubmenu) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.save_as_file)) },
-                                onClick = {
-                                    showMenu = false
-                                    saveFileLauncher.launch("${profile.name}.bpf")
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.Save,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(start = 24.dp),
-                                    )
-                                },
-                            )
-
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.share_as_file)) },
-                                onClick = {
-                                    showMenu = false
-                                    onShare()
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.IosShare,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(start = 24.dp),
-                                    )
-                                },
-                            )
-
-                            if (profile.typed.type == TypedProfile.Type.Remote) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.profile_share_url)) },
-                                    onClick = {
-                                        showMenu = false
-                                        onShareURL()
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.QrCode2,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(start = 24.dp),
-                                        )
-                                    },
-                                )
-                            }
-                        }
-
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    stringResource(R.string.menu_delete),
-                                    color = MaterialTheme.colorScheme.error,
-                                )
-                            },
-                            onClick = {
-                                showMenu = false
-                                onDelete()
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
-                                )
-                            },
-                        )
-                    }
-                }
             }
         }
-    }
-}
-
-@Composable
-private fun ProfileCheckStatusLine(result: ProfileCheckResult) {
-    val color = when (result.state) {
-        ProfileCheckState.Checking -> MaterialTheme.colorScheme.onSurfaceVariant
-        ProfileCheckState.Success -> MaterialTheme.colorScheme.primary
-        ProfileCheckState.Failed -> MaterialTheme.colorScheme.error
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        when (result.state) {
-            ProfileCheckState.Checking -> CircularProgressIndicator(
-                modifier = Modifier.size(12.dp),
-                strokeWidth = 1.5.dp,
-                color = color,
-            )
-
-            ProfileCheckState.Success -> Icon(
-                imageVector = Icons.Default.CheckCircle,
-                contentDescription = null,
-                modifier = Modifier.size(12.dp),
-                tint = color,
-            )
-
-            ProfileCheckState.Failed -> Icon(
-                imageVector = Icons.Default.Error,
-                contentDescription = null,
-                modifier = Modifier.size(12.dp),
-                tint = color,
-            )
-        }
-        Spacer(modifier = Modifier.width(4.dp))
-        Text(
-            text = result.message,
-            style = MaterialTheme.typography.labelSmall,
-            color = color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }

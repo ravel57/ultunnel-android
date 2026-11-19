@@ -106,6 +106,10 @@ import ru.ravel.ultunnel.bg.CrashReportManager
 import ru.ravel.ultunnel.bg.OOMReportManager
 import ru.ravel.ultunnel.bg.PowerReportManager
 import ru.ravel.ultunnel.bg.ServiceConnection
+import ru.ravel.ultunnel.utils.speedtest.ServerRatingManager
+import ru.ravel.ultunnel.utils.CheckServiceRunner
+import ru.ravel.ultunnel.utils.ProfileRanking
+import ru.ravel.ultunnel.update.UltunnelUpdater
 import ru.ravel.ultunnel.bg.ServiceNotification
 import ru.ravel.ultunnel.compat.WindowSizeClassCompat
 import ru.ravel.ultunnel.compat.isWidthAtLeastBreakpointCompat
@@ -234,6 +238,12 @@ class MainActivity :
 			RemoteControlManager.restore()
 
 		UpdateState.loadFromCache()
+		// Значок «есть обновление» в настройках; ставит обновления фоновый AppUpdateWorker.
+		if (UltunnelUpdater.supported &&
+			System.currentTimeMillis() - Settings.appUpdateCheckedAt > 3600_000L
+		) {
+			launch(Dispatchers.IO) { runCatching { UltunnelUpdater.check() } }
+		}
 //        if (Settings.checkUpdateEnabled) {
 //            lifecycleScope.launch(Dispatchers.IO) {
 //                try {
@@ -246,6 +256,14 @@ class MainActivity :
 //        }
 
 		handleIntent(intent)
+
+		// Подключение при запуске приложения (не при повороте экрана и не при возврате из фона).
+		if (savedInstanceState == null && Settings.connectOnLaunch) {
+			launch {
+				delay(600)
+				if (CheckServiceRunner.serviceStatus.value == Status.Stopped) startService()
+			}
+		}
 
 		setContent {
 				Theme {
@@ -321,6 +339,7 @@ class MainActivity :
 
 	@SuppressLint("NewApi")
 	fun startService() {
+		if (ServerRatingManager.state.value.running || CheckServiceRunner.busy.value) return
 		lifecycleScope.launch {
 			Settings.dataStore.initialize()
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !ServiceNotification.checkPermission()) {
@@ -352,6 +371,7 @@ class MainActivity :
 
 	private fun startService0() {
 		lifecycleScope.launch(Dispatchers.IO) {
+			runCatching { ProfileRanking.applyAutoBest() }
 			Settings.rebuildServiceMode()
 			if (Settings.serviceMode == ServiceMode.VPN) {
 				if (prepare()) {
@@ -798,9 +818,12 @@ class MainActivity :
 			this.dashboardViewModel = dashboardViewModel
 		}
 		val dashboardUiState by dashboardViewModel.uiState.collectAsState()
+		val serverRating by ServerRatingManager.state.collectAsState()
+		val profileCheckBusy by CheckServiceRunner.busy.collectAsState()
 
 		LaunchedEffect(currentServiceStatus) {
 			dashboardViewModel.updateServiceStatus(currentServiceStatus)
+			CheckServiceRunner.updateServiceStatus(currentServiceStatus)
 		}
 
 		if (dashboardUiState.showDeprecatedDialog && dashboardUiState.deprecatedNotes.isNotEmpty()) {
@@ -1041,8 +1064,8 @@ class MainActivity :
 					// remote control replaces it with the remote session bar.
 				val serviceRunning =
 					currentServiceStatus == Status.Started || currentServiceStatus == Status.Starting
-					val showStatusBar = isRemote || serviceRunning || currentServiceStatus == Status.Stopping
-					val showStartFab = !isRemote && !serviceRunning && dashboardUiState.selectedProfileId != -1L
+					val showStatusBar = isRemote || (!(serverRating.running || profileCheckBusy) && (serviceRunning || currentServiceStatus == Status.Stopping))
+					val showStartFab = !isRemote && !serviceRunning && !serverRating.running && !profileCheckBusy && dashboardUiState.selectedProfileId != -1L
 					val bottomOverlayPadding = paddingValues.calculateBottomPadding()
 
 					NavHost(

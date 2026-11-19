@@ -38,11 +38,12 @@ import ru.ravel.ultunnel.utils.RemoteControlManager
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import ru.ravel.ultunnel.utils.ProfileCheckConfigBuilder
+import ru.ravel.ultunnel.utils.speedtest.ServerRatingManager
+import ru.ravel.ultunnel.utils.CheckServiceRunner
+import ru.ravel.ultunnel.utils.ProfileRanking
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
-import java.net.Socket
-import java.io.IOException
 import java.net.Proxy
 import java.net.URL
 import java.util.Collections
@@ -271,6 +272,7 @@ class DashboardViewModel :
 	}
 
 	fun toggleService() {
+		if (ServerRatingManager.state.value.running || CheckServiceRunner.busy.value) return
 		when (currentState.serviceStatus) {
 			Status.Starting, Status.Started -> stopService()
 			Status.Stopped -> sendGlobalEvent(UiEvent.RequestStartService)
@@ -819,12 +821,12 @@ class DashboardViewModel :
 
 	fun checkAllProfilesThroughVpn() {
 		if (currentState.checkingProfiles) return
+		if (CheckServiceRunner.busy.value) {
+			sendErrorMessage("Дождитесь окончания замера серверов")
+			return
+		}
 
 		viewModelScope.launch(Dispatchers.IO) {
-			val originalServiceStatus = _serviceStatus.value
-			val shouldRestoreService = originalServiceStatus == Status.Started || originalServiceStatus == Status.Starting
-			var checkConfig: ProfileCheckConfigBuilder.Result? = null
-
 			try {
 				val profiles = ProfileManager.list()
 				if (profiles.isEmpty()) return@launch
@@ -845,7 +847,6 @@ class DashboardViewModel :
 
 				// Один общий конфиг: на каждый профиль свой локальный mixed-инбаунд.
 				val builtConfig = ProfileCheckConfigBuilder.build(profiles)
-				checkConfig = builtConfig
 
 				withContext(Dispatchers.Main) {
 					updateState {
@@ -859,63 +860,63 @@ class DashboardViewModel :
 					}
 				}
 
-				val content = builtConfig.content ?: return@launch
-
-				stopServiceAndWait()
-
-				BoxService.configCheckContent = content
-				BoxService.start()
+				if (builtConfig.content == null) return@launch
 
 				try {
-					// Готовность определяем по локальным портам, а не по статусу сервиса:
-					// экран может быть привязан к другому классу сервиса (VPN/Proxy).
-					waitLocalPortsOpen(
-						ports = builtConfig.ports.values,
-						timeoutMs = CHECK_SERVICE_START_TIMEOUT_MS,
-					)
-				} catch (e: Exception) {
+					CheckServiceRunner.run(builtConfig) { ports ->
+						withContext(Dispatchers.Main) {
+							ports.keys.forEach { profileId ->
+								updateProfileCheckResult(
+									profileId,
+									ProfileCheckResult(ProfileCheckState.Checking, "Проверка..."),
+								)
+							}
+						}
+
+						// Время ответа рабочих профилей — для рейтинга автовыбора лучшего сервера.
+						val latencies = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+						// Все профили проверяются одновременно, каждый запрос — не дольше PROFILE_CHECK_TIMEOUT_MS.
+						coroutineScope {
+							ports.map { (profileId, port) ->
+								launch(Dispatchers.IO) {
+									val result = try {
+										val startedAt = System.nanoTime()
+										val ip = requestIpThroughProxy(port)
+										latencies[profileId] = (System.nanoTime() - startedAt) / 1_000_000
+										ProfileCheckResult(ProfileCheckState.Success, "Работает, IP: $ip")
+									} catch (e: TimeoutCancellationException) {
+										ProfileCheckResult(
+											ProfileCheckState.Failed,
+											"Нет ответа за ${PROFILE_CHECK_TIMEOUT_MS / 1000.0} с",
+										)
+									} catch (e: CancellationException) {
+										throw e
+									} catch (e: Exception) {
+										ProfileCheckResult(
+											ProfileCheckState.Failed,
+											e.message ?: "Конфиг не работает",
+										)
+									}
+
+									withContext(Dispatchers.Main) {
+										updateProfileCheckResult(profileId, result)
+									}
+								}
+							}
+						}
+						// До выхода из run: при восстановлении VPN автовыбор уже увидит новый рейтинг.
+						val ranked = latencies.entries.sortedBy { it.value }
+							.mapNotNull { (id, _) -> profiles.firstOrNull { it.id == id }?.name }
+						if (ranked.isNotEmpty()) ProfileRanking.update(ranked)
+					}
+				} catch (e: CheckServiceRunner.BusyException) {
+					throw e
+				} catch (e: IllegalStateException) {
+					// VPN не остановился или сервис проверки не поднялся.
 					val message = e.message ?: "Сервис проверки не запустился"
 					withContext(Dispatchers.Main) {
 						builtConfig.ports.keys.forEach { profileId ->
 							updateProfileCheckResult(profileId, ProfileCheckResult(ProfileCheckState.Failed, message))
-						}
-					}
-					return@launch
-				}
-
-				withContext(Dispatchers.Main) {
-					builtConfig.ports.keys.forEach { profileId ->
-						updateProfileCheckResult(
-							profileId,
-							ProfileCheckResult(ProfileCheckState.Checking, "Проверка..."),
-						)
-					}
-				}
-
-				// Все профили проверяются одновременно, каждый запрос — не дольше PROFILE_CHECK_TIMEOUT_MS.
-				coroutineScope {
-					builtConfig.ports.map { (profileId, port) ->
-						launch(Dispatchers.IO) {
-							val result = try {
-								val ip = requestIpThroughProxy(port)
-								ProfileCheckResult(ProfileCheckState.Success, "Работает, IP: $ip")
-							} catch (e: TimeoutCancellationException) {
-								ProfileCheckResult(
-									ProfileCheckState.Failed,
-									"Нет ответа за ${PROFILE_CHECK_TIMEOUT_MS / 1000.0} с",
-								)
-							} catch (e: CancellationException) {
-								throw e
-							} catch (e: Exception) {
-								ProfileCheckResult(
-									ProfileCheckState.Failed,
-									e.message ?: "Конфиг не работает",
-								)
-							}
-
-							withContext(Dispatchers.Main) {
-								updateProfileCheckResult(profileId, result)
-							}
 						}
 					}
 				}
@@ -924,25 +925,8 @@ class DashboardViewModel :
 			} catch (e: Exception) {
 				sendError(e)
 			} finally {
-				withContext(NonCancellable) {
-					if (BoxService.configCheckMode) {
-						runCatching {
-							BoxService.stop()
-							waitLocalPortClosed(
-								port = checkConfig?.ports?.values?.firstOrNull(),
-								timeoutMs = CHECK_SERVICE_STOP_TIMEOUT_MS,
-							)
-						}
-						BoxService.configCheckContent = null
-
-						if (shouldRestoreService && Settings.selectedProfile != -1L) {
-							BoxService.start()
-						}
-					}
-
-					withContext(Dispatchers.Main) {
-						updateState { copy(checkingProfiles = false) }
-					}
+				withContext(NonCancellable + Dispatchers.Main) {
+					updateState { copy(checkingProfiles = false) }
 				}
 			}
 		}
@@ -956,34 +940,6 @@ class DashboardViewModel :
 					put(profileId, result)
 				},
 			)
-		}
-	}
-
-	private suspend fun stopServiceAndWait() {
-		if (_serviceStatus.value == Status.Stopped) return
-
-		BoxService.stop()
-
-		waitServiceStatus(
-			expected = Status.Stopped,
-			timeoutMs = 15_000L,
-			timeoutMessage = "VPN не остановился за 15 секунд",
-		)
-	}
-
-	private suspend fun waitServiceStatus(
-		expected: Status,
-		timeoutMs: Long,
-		timeoutMessage: String,
-	) {
-		try {
-			withTimeout(timeoutMs.milliseconds) {
-				while (_serviceStatus.value != expected) {
-					delay(250L)
-				}
-			}
-		} catch (e: Exception) {
-			throw IllegalStateException("$timeoutMessage. Текущий статус: ${_serviceStatus.value}")
 		}
 	}
 
@@ -1045,38 +1001,7 @@ class DashboardViewModel :
 		}
 	}
 
-	private suspend fun waitLocalPortsOpen(ports: Collection<Int>, timeoutMs: Long) {
-		val firstPort = ports.firstOrNull() ?: return
-		try {
-			withTimeout(timeoutMs.milliseconds) {
-				while (!isLocalPortOpen(firstPort)) {
-					delay(100L)
-				}
-			}
-		} catch (e: TimeoutCancellationException) {
-			throw IllegalStateException("Сервис проверки не запустился за ${timeoutMs / 1000} с")
-		}
-	}
-
-	private suspend fun waitLocalPortClosed(port: Int?, timeoutMs: Long) {
-		port ?: return
-		withTimeoutOrNull(timeoutMs.milliseconds) {
-			while (isLocalPortOpen(port)) {
-				delay(100L)
-			}
-		}
-	}
-
-	private fun isLocalPortOpen(port: Int): Boolean = try {
-		Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 200) }
-		true
-	} catch (_: IOException) {
-		false
-	}
-
 	private companion object {
 		const val PROFILE_CHECK_TIMEOUT_MS = 10_000L
-		const val CHECK_SERVICE_START_TIMEOUT_MS = 15_000L
-		const val CHECK_SERVICE_STOP_TIMEOUT_MS = 10_000L
 	}
 }

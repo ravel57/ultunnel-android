@@ -88,8 +88,10 @@ internal class RecoveryConnectionActivity(scope: CoroutineScope) : CommandClient
         }
     }
 
+    // Трафик мимо VPN (локальная сеть, домены «мимо VPN») не доказывает, что туннель жив.
     private fun isUserConnection(connection: Connection): Boolean =
-        connection.outboundType != "dns" && connection.inbound != RecoveryConfig.HEALTH_TAG &&
+        connection.outboundType != "dns" && connection.outboundType != "direct" &&
+            connection.inbound != RecoveryConfig.HEALTH_TAG &&
             !connection.inbound.startsWith("check-in-")
 
     private fun recordDownloadProgress() {

@@ -35,6 +35,8 @@ class TypedProfile() : Parcelable {
 	var path = ""
 	var type = Type.Local
 	var remoteURL: String = ""
+	var subscriptionURL: String = ""
+	var speedtestBaseURL: String = ""
 	var lastUpdated: Date = Date(0)
 	var autoUpdate: Boolean = false
 	var autoUpdateInterval = 60
@@ -49,16 +51,20 @@ class TypedProfile() : Parcelable {
 		if (version >= 1) {
 			autoUpdateInterval = reader.readInt()
 		}
+		if (version >= 2) subscriptionURL = reader.readString().orEmpty()
+		if (version >= 3) speedtestBaseURL = reader.readString().orEmpty()
 	}
 
 	override fun writeToParcel(writer: Parcel, flags: Int) {
-		writer.writeInt(1)
+		writer.writeInt(3)
 		writer.writeString(path)
 		writer.writeInt(type.ordinal)
 		writer.writeString(remoteURL)
 		writer.writeInt(if (autoUpdate) 1 else 0)
 		writer.writeLong(lastUpdated.time)
 		writer.writeInt(autoUpdateInterval)
+		writer.writeString(subscriptionURL)
+		writer.writeString(speedtestBaseURL)
 	}
 
 	override fun describeContents(): Int = 0

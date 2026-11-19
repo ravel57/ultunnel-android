@@ -348,6 +348,9 @@ dependencies {
     "otherLegacyImplementation"("androidx.compose.runtime:runtime-livedata")
 
     // Debug/Test dependencies
+    testImplementation("junit:junit:4.13.2")
+    // настоящий org.json вместо заглушек android.jar — для тестов RoutingConfig/RoutingTransfer
+    testImplementation("org.json:json:20240303")
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
     "androidTestPlayImplementation"(composeBom24)

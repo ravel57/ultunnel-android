@@ -44,6 +44,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +65,8 @@ import io.nekohasekai.libbox.ProfileContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.ravel.ultunnel.compose.screen.rating.ServerMeasurementSummary
+import ru.ravel.ultunnel.utils.speedtest.ServerRatingManager
 import ru.ravel.ultunnel.R
 import ru.ravel.ultunnel.compose.component.qr.QRCodeDialog
 import ru.ravel.ultunnel.compose.component.qr.QRSDialog
@@ -101,9 +105,6 @@ fun ProfilesCard(
 	onShowProfilePickerSheet: () -> Unit,
 	onHideProfilePickerSheet: () -> Unit,
 	onOpenNewProfile: (NewProfileArgs) -> Unit,
-	checkingProfiles: Boolean = false,
-	profileCheckResults: Map<Long, ProfileCheckResult> = emptyMap(),
-	onCheckProfiles: () -> Unit = {},
 ) {
 	val context = LocalContext.current
 	val coroutineScope = rememberCoroutineScope()
@@ -216,6 +217,9 @@ fun ProfilesCard(
 	}
 
 	val selectedProfile = profiles.find { it.id == selectedProfileId }
+	val rating by ServerRatingManager.state.collectAsState()
+	LaunchedEffect(profiles, rating.running) { ServerRatingManager.refresh() }
+	val measurement = rating.results.find { it.profileId == selectedProfileId }
 
 	Card(
 		modifier = Modifier.fillMaxWidth(),
@@ -264,6 +268,8 @@ fun ProfilesCard(
 				)
 
 				Spacer(modifier = Modifier.height(12.dp))
+
+				ServerMeasurementSummary(measurement)
 
 				ProfileInfoRow(profile = selectedProfile)
 
@@ -345,13 +351,8 @@ fun ProfilesCard(
 			profiles = profiles,
 			selectedProfileId = selectedProfileId,
 			onProfileSelected = { profile -> onProfileSelected(profile.id) },
-			onProfileEdit = onProfileEdit,
-			onProfileDelete = onProfileDelete,
 			onProfileMove = onProfileMove,
 			onDismiss = onHideProfilePickerSheet,
-			checkingProfiles = checkingProfiles,
-			checkResults = profileCheckResults,
-			onCheckProfiles = onCheckProfiles,
 		)
 	}
 

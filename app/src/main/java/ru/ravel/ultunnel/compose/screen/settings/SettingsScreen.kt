@@ -1,5 +1,15 @@
 package ru.ravel.ultunnel.compose.screen.settings
 
+import android.text.format.DateUtils
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.outlined.AltRoute
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Switch
+import kotlinx.coroutines.Dispatchers
+import ru.ravel.ultunnel.bg.SubscriptionRefreshWorker
+import ru.ravel.ultunnel.update.UltunnelUpdater
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -80,6 +90,11 @@ fun SettingsScreen(navController: NavController) {
 	val hasPendingPrivilegeUpdate = HookModuleUpdateNotifier.isUpgrade(hookStatus)
 	// Ключ доступа (как в старом коде: хранится в Settings.accessKey)
 	var accessKey by remember { mutableStateOf(Settings.accessKey) }
+	var subscriptionAutoUpdate by remember { mutableStateOf(Settings.subscriptionAutoUpdate) }
+	var subscriptionHours by remember { mutableStateOf(Settings.subscriptionUpdateHours) }
+	var subscriptionUpdatedAt by remember { mutableStateOf(Settings.subscriptionUpdatedAt) }
+	var showIntervalMenu by remember { mutableStateOf(false) }
+	val appUpdate by UltunnelUpdater.state.collectAsState()
 
 	LaunchedEffect(Unit) {
 		HookStatusClient.refresh()
@@ -132,6 +147,7 @@ fun SettingsScreen(navController: NavController) {
 					scope.launch {
 						if (Settings.accessKey.isBlank()) return@launch
 						ProfileConfigsUpdater.refreshProfiles(context)
+						subscriptionUpdatedAt = Settings.subscriptionUpdatedAt
 						navController.navigate(Screen.Dashboard.route) {
 							popUpTo(navController.graph.findStartDestination().id) { saveState = true }
 							launchSingleTop = true
@@ -142,6 +158,57 @@ fun SettingsScreen(navController: NavController) {
 				modifier = Modifier.fillMaxWidth(),
 				) {
 					Text("Обновить конфиги")
+				}
+
+				ListItem(
+					headlineContent = { Text(stringResource(R.string.subscription_auto_update_title)) },
+					supportingContent = {
+						Text(
+							if (subscriptionUpdatedAt > 0) {
+								stringResource(
+									R.string.subscription_updated_at,
+									DateUtils.getRelativeTimeSpanString(subscriptionUpdatedAt).toString(),
+								)
+							} else {
+								stringResource(R.string.subscription_auto_update_description)
+							},
+						)
+					},
+					trailingContent = {
+						Switch(checked = subscriptionAutoUpdate, onCheckedChange = { checked ->
+							subscriptionAutoUpdate = checked
+							scope.launch(Dispatchers.IO) {
+								Settings.subscriptionAutoUpdate = checked
+								SubscriptionRefreshWorker.schedule(context)
+							}
+						})
+					},
+					colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+				)
+				if (subscriptionAutoUpdate) {
+					Box {
+						ListItem(
+							headlineContent = { Text(stringResource(R.string.subscription_interval_title)) },
+							trailingContent = { Text(stringResource(R.string.subscription_interval_hours, subscriptionHours)) },
+							modifier = Modifier.clickable { showIntervalMenu = true },
+							colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+						)
+						DropdownMenu(expanded = showIntervalMenu, onDismissRequest = { showIntervalMenu = false }) {
+							SubscriptionRefreshWorker.INTERVAL_HOURS.forEach { hours ->
+								DropdownMenuItem(
+									text = { Text(stringResource(R.string.subscription_interval_hours, hours)) },
+									onClick = {
+										showIntervalMenu = false
+										subscriptionHours = hours
+										scope.launch(Dispatchers.IO) {
+											Settings.subscriptionUpdateHours = hours
+											SubscriptionRefreshWorker.schedule(context)
+										}
+									},
+								)
+							}
+						}
+					}
 				}
 
 				ListItem(
@@ -171,6 +238,35 @@ fun SettingsScreen(navController: NavController) {
 						ListItemDefaults.colors(
 							containerColor = Color.Transparent,
 						),
+				)
+
+				ListItem(
+					headlineContent = {
+						Text(
+							stringResource(R.string.app_update_title),
+							style = MaterialTheme.typography.bodyLarge,
+						)
+					},
+					supportingContent = {
+						Text(
+							appUpdate.available?.let { stringResource(R.string.app_update_available_text, it.version) }
+								?: stringResource(R.string.app_update_current_version, UltunnelUpdater.currentVersion),
+						)
+					},
+					leadingContent = {
+						Icon(
+							imageVector = Icons.Outlined.SystemUpdate,
+							contentDescription = null,
+							tint = MaterialTheme.colorScheme.primary,
+						)
+					},
+					trailingContent = {
+						if (appUpdate.available != null) {
+							Badge(containerColor = MaterialTheme.colorScheme.primary)
+						}
+					},
+					modifier = Modifier.clickable { navController.navigate("settings/app_update") },
+					colors = ListItemDefaults.colors(containerColor = Color.Transparent),
 				)
 
 				ListItem(
@@ -238,6 +334,25 @@ fun SettingsScreen(navController: NavController) {
 						ListItemDefaults.colors(
 							containerColor = Color.Transparent,
 						),
+				)
+
+				ListItem(
+					headlineContent = {
+						Text(
+							stringResource(R.string.routing_title),
+							style = MaterialTheme.typography.bodyLarge,
+						)
+					},
+					supportingContent = { Text(stringResource(R.string.routing_summary)) },
+					leadingContent = {
+						Icon(
+							imageVector = Icons.Outlined.AltRoute,
+							contentDescription = null,
+							tint = MaterialTheme.colorScheme.primary,
+						)
+					},
+					modifier = Modifier.clickable { navController.navigate("settings/routing") },
+					colors = ListItemDefaults.colors(containerColor = Color.Transparent),
 				)
 
 				ListItem(

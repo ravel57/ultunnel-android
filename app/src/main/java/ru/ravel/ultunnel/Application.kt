@@ -18,6 +18,9 @@ import ru.ravel.ultunnel.bg.CrashReportManager
 import ru.ravel.ultunnel.bg.OOMReportManager
 import ru.ravel.ultunnel.bg.PowerReportManager
 import ru.ravel.ultunnel.bg.UpdateProfileWork
+import ru.ravel.ultunnel.bg.SubscriptionRefreshWorker
+import ru.ravel.ultunnel.bg.EventNotifier
+import ru.ravel.ultunnel.update.AppUpdateWorker
 import ru.ravel.ultunnel.compose.screen.tools.TaildropFiles
 import ru.ravel.ultunnel.constant.Bugs
 import ru.ravel.ultunnel.database.Settings
@@ -79,6 +82,26 @@ class Application : Application() {
 				Log.w("Application", "setup libbox: ${it.message}")
 			}
 			UpdateProfileWork.reconfigureUpdater()
+			runCatching {
+				val lastRun = Settings.lastRunVersionCode
+				if (lastRun != BuildConfig.VERSION_CODE) {
+					Settings.lastRunVersionCode = BuildConfig.VERSION_CODE
+					if (lastRun in 1 until BuildConfig.VERSION_CODE) {
+						EventNotifier.notify(
+							EventNotifier.ID_UPDATE,
+							getString(R.string.app_updated_title),
+							getString(R.string.app_updated_text, BuildConfig.VERSION_NAME),
+							onlyInBackground = false,
+						)
+					}
+				}
+			}
+			runCatching {
+				SubscriptionRefreshWorker.schedule(this@Application)
+				AppUpdateWorker.schedule(this@Application)
+			}.onFailure {
+				Log.w("Application", "schedule background updates", it)
+			}
 
 			runCatching {
 				HookModuleUpdateNotifier.sync(this@Application)

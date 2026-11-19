@@ -1,5 +1,15 @@
 package ru.ravel.ultunnel.compose.screen.connections
 
+import android.widget.Toast
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import ru.ravel.ultunnel.compose.base.GlobalEventBus
+import ru.ravel.ultunnel.compose.base.UiEvent
+import ru.ravel.ultunnel.database.Settings
+import ru.ravel.ultunnel.utils.RoutingConfig
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,6 +75,12 @@ fun ConnectionDetailsScreen(
 ) {
     val dateTimeFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
     var showMenu by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val routingDomain = remember(connection.domain) { RoutingConfig.normalizeDomain(connection.domain).orEmpty() }
+    val routingAction = remember(routingDomain, connection.outboundType, showMenu) {
+        domainRoutingAction(routingDomain, connection.outboundType)
+    }
     val scrollState = rememberScrollState()
     val scrollModifier =
         if (asSheet) {
@@ -122,6 +138,32 @@ fun ConnectionDetailsScreen(
                                     showMenu = false
                                 },
                             )
+                            routingAction?.let { action ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            stringResource(
+                                                if (action == DomainRoutingAction.ThroughVpn) {
+                                                    R.string.connection_route_through_vpn
+                                                } else {
+                                                    R.string.connection_route_bypass_vpn
+                                                },
+                                                routingDomain,
+                                            ),
+                                        )
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) {
+                                                applyDomainRoutingAction(routingDomain, action)
+                                            }
+                                            Toast.makeText(context, R.string.connection_route_saved, Toast.LENGTH_SHORT).show()
+                                            GlobalEventBus.tryEmit(UiEvent.ApplyServiceChange(UiEvent.ApplyServiceChange.Mode.Reload))
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -366,4 +408,34 @@ private fun rememberBounceBlockingNestedScrollConnection(scrollState: ScrollStat
 
         override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = if (available.y < 0) available else Velocity.Zero
     }
+}
+
+private enum class DomainRoutingAction { ThroughVpn, BypassVpn }
+
+/** Как «+ в прокси» на десктопе: из соединения можно сразу поменять маршрут его домена. */
+private fun domainRoutingAction(domain: String, outboundType: String): DomainRoutingAction? {
+    if (domain.isEmpty()) return null
+    return if (outboundType == "direct") {
+        DomainRoutingAction.ThroughVpn.takeUnless {
+            RoutingConfig.matches(domain, Settings.proxyDomains) && !RoutingConfig.matches(domain, Settings.directDomains)
+        }
+    } else {
+        DomainRoutingAction.BypassVpn
+    }
+}
+
+private suspend fun applyDomainRoutingAction(domain: String, action: DomainRoutingAction) {
+    when (action) {
+        DomainRoutingAction.ThroughVpn -> {
+            // «Через VPN» важнее «мимо VPN», поэтому запись в «мимо VPN» можно оставить —
+            // но точное совпадение убираем, чтобы списки не противоречили друг другу.
+            Settings.directDomains = Settings.directDomains - domain
+            Settings.proxyDomains = Settings.proxyDomains + domain
+        }
+        DomainRoutingAction.BypassVpn -> {
+            Settings.proxyDomains = Settings.proxyDomains.filterNot { RoutingConfig.matches(domain, listOf(it)) }.toSet()
+            Settings.directDomains = Settings.directDomains + domain
+        }
+    }
+    Settings.dataStore.flush()
 }

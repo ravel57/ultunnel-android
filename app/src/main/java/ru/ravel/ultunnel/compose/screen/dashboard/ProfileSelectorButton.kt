@@ -3,15 +3,12 @@ package ru.ravel.ultunnel.compose.screen.dashboard
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -26,7 +23,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ru.ravel.ultunnel.R
-import ru.ravel.ultunnel.compose.util.ProfileIcons
 import ru.ravel.ultunnel.database.Profile
 
 @Composable
@@ -52,19 +48,6 @@ fun ProfileSelectorButton(selectedProfile: Profile?, onClick: () -> Unit, modifi
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (selectedProfile != null) {
-                val profileIcon =
-                    ProfileIcons.getIconById(selectedProfile.icon)
-                        ?: Icons.AutoMirrored.Default.InsertDriveFile
-
-                Icon(
-                    imageVector = profileIcon,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                Spacer(modifier = Modifier.width(12.dp))
-
                 Text(
                     text = selectedProfile.name,
                     style = MaterialTheme.typography.bodyLarge,

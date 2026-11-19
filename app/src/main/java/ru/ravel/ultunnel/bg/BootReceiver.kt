@@ -23,7 +23,10 @@ class BootReceiver : BroadcastReceiver() {
 		val pendingResult = goAsync()
 		GlobalScope.launch(Dispatchers.IO) {
 			try {
-			if (Settings.startedByUser) {
+			// VPN работал перед установкой обновления — подключаемся снова (как на десктопе).
+			val resumeAfterUpdate = intent.action == Intent.ACTION_MY_PACKAGE_REPLACED && Settings.resumeVpnAfterUpdate
+			if (resumeAfterUpdate) Settings.resumeVpnAfterUpdate = false
+			if (Settings.startedByUser || resumeAfterUpdate) {
 					CrashReportManager.refresh()
 					if (CrashReportManager.unreadCount.value > 0) {
 						Settings.startedByUser = false

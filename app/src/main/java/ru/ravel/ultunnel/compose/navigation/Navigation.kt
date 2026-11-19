@@ -27,6 +27,8 @@ import ru.ravel.ultunnel.compose.screen.privilegesettings.PrivilegeSettingsManag
 import ru.ravel.ultunnel.compose.screen.profile.EditProfileRoute
 import ru.ravel.ultunnel.compose.screen.profileoverride.PerAppProxyScreen
 import ru.ravel.ultunnel.compose.screen.settings.AppSettingsScreen
+import ru.ravel.ultunnel.compose.screen.settings.AppUpdateScreen
+import ru.ravel.ultunnel.compose.screen.settings.RoutingSettingsScreen
 import ru.ravel.ultunnel.compose.screen.settings.CoreSettingsScreen
 import ru.ravel.ultunnel.compose.screen.settings.EditRemoteServerScreen
 import ru.ravel.ultunnel.compose.screen.settings.FDroidMirrorScreen
@@ -649,6 +651,26 @@ fun NavHost(
             popExitTransition = slideOutToRight,
         ) {
             ServiceSettingsScreen(navController = navController, serviceStatus = serviceStatus)
+        }
+
+        composable(
+            route = "settings/routing",
+            enterTransition = slideInFromRight,
+            exitTransition = slideOutToLeft,
+            popEnterTransition = slideInFromLeft,
+            popExitTransition = slideOutToRight,
+        ) {
+            RoutingSettingsScreen(navController = navController, serviceStatus = serviceStatus)
+        }
+
+        composable(
+            route = "settings/app_update",
+            enterTransition = slideInFromRight,
+            exitTransition = slideOutToLeft,
+            popEnterTransition = slideInFromLeft,
+            popExitTransition = slideOutToRight,
+        ) {
+            AppUpdateScreen(navController = navController)
         }
 
         composable(

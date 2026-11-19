@@ -262,7 +262,6 @@ fun DashboardScreen(
 								onShowProfilePickerSheet = viewModel::showProfilePickerSheet,
 								onHideProfilePickerSheet = viewModel::hideProfilePickerSheet,
 								onOpenNewProfile = onOpenNewProfile,
-								onCheckProfiles = viewModel::checkAllProfilesThroughVpn,
 								commandClient = viewModel.commandClient,
 								modifier =
 								Modifier
@@ -300,7 +299,6 @@ fun DashboardScreen(
 							onShowProfilePickerSheet = viewModel::showProfilePickerSheet,
 							onHideProfilePickerSheet = viewModel::hideProfilePickerSheet,
 							onOpenNewProfile = onOpenNewProfile,
-							onCheckProfiles = viewModel::checkAllProfilesThroughVpn,
 							commandClient = viewModel.commandClient,
 						)
 					}

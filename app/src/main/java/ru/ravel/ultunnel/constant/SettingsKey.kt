@@ -74,4 +74,24 @@ object SettingsKey {
 	const val CACHED_UPDATE_INFO = "cached_update_info"
 	const val CACHED_APK_PATH = "cached_apk_path"
 	const val LAST_SHOWN_UPDATE_VERSION = "last_shown_update_version"
+
+	const val SERVER_RATING_RESULTS = "server_rating_results"
+
+	// Перенесено из десктопной версии
+	const val AUTO_BEST_SERVER = "auto_best_server"
+	const val PROFILE_RANKING = "profile_ranking"
+	const val CONNECT_ON_LAUNCH = "connect_on_launch"
+	const val EVENT_NOTIFICATIONS = "event_notifications"
+	const val SUBSCRIPTION_AUTO_UPDATE = "subscription_auto_update"
+	const val SUBSCRIPTION_UPDATE_HOURS = "subscription_update_hours"
+	const val SUBSCRIPTION_UPDATED_AT = "subscription_updated_at"
+	const val BYPASS_LAN = "bypass_lan"
+	const val DOMAIN_SPLIT_ENABLED = "domain_split_enabled"
+	const val PROXY_DOMAINS = "proxy_domains"
+	const val DIRECT_DOMAINS = "direct_domains"
+	const val APP_AUTO_UPDATE = "app_auto_update"
+	const val APP_UPDATE_CHECKED_AT = "app_update_checked_at"
+	const val APP_UPDATE_ATTEMPTED_VERSION = "app_update_attempted_version"
+	const val RESUME_VPN_AFTER_UPDATE = "resume_vpn_after_update"
+	const val LAST_RUN_VERSION_CODE = "last_run_version_code"
 }
