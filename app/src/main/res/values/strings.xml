@@ -701,9 +701,7 @@
     <string name="per_app_proxy_update_on_change">Update on new China App Installed</string>
     <string name="import_profile">Import profile</string>
     <string name="import_profile_message">Are you sure to import profile %s?</string>
-    <string name="icloud_profile_unsupported">iCloud profile is not support on current platform</string>
     <string name="urltest">URLTest</string>
-    <string name="expand">Expand</string>
     <string name="http_proxy">HTTP Proxy</string>
     <string name="title_scan_vpn">Scan VPN apps</string>
     <string name="message_scan_vpn">Check the VPN installed on the device and its contents</string>

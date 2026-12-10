@@ -229,12 +229,10 @@
     <string name="core_version_title">Версия ядра</string>
     <string name="core_data_size">Размер данных</string>
     <string name="privacy_policy">Политика конфиденциальности</string>
-    <string name="title_app_settings">Приложение</string>
     <string name="memory_limit">Ограничение памяти</string>
     <string name="background_permission_description">Получите необходимые разрешения для правильной работы VPN.
 
 Если вы используете устройство от китайского производителя, карточка может не исчезнуть после предоставления разрешения.</string>
-    <string name="import_remote_profile_message">Вы уверены, что хотите импортировать удалённый профиль %1$s? Вы подключитесь к %2$s для загрузки конфигурации.</string>
     <string name="about">О приложении</string>
     <string name="source_code">Исходный код</string>
     <string name="sponsor">Поддержать</string>
@@ -300,7 +298,6 @@
 
     <!-- Permissions -->
     <string name="background_permission">Разрешение на работу в фоне</string>
-    <string name="background_permission_description">Предоставьте необходимые разрешения для корректной работы VPN.\n\nНа устройствах китайских производителей карточка может не исчезнуть даже после предоставления разрешения.</string>
     <string name="request_background_permission">Игнорировать оптимизацию батареи</string>
     <string name="location_permission_title">Разрешение на определение местоположения</string>
     <string name="location_permission_description">Ваш профиль содержит правила маршрутизации &lt;strong&gt;&lt;tt&gt;wifi_ssid&lt;/tt&gt; или &lt;tt&gt;wifi_bssid&lt;/tt&gt;&lt;/strong&gt;. Для их работы sing-box использует разрешение на &lt;strong&gt;определение местоположения&lt;/strong&gt; &lt;strong&gt;в фоновом режиме&lt;/strong&gt;, чтобы получить информацию о подключённой сети Wi-Fi. Эта информация будет использоваться &lt;strong&gt;исключительно для маршрутизации&lt;/strong&gt;.</string>
@@ -461,14 +458,10 @@
     <string name="vpn_golang_version">Версия Go</string>
     <string name="vpn_app_type_other">Другое</string>
     <string name="vpn_core_type_unknown">Неизвестно</string>
-    <string name="no_updates_available">Обновлений нет</string>
     <string name="logs">Логи</string>
     <string name="access_key">Ключ доступа</string>
     <string name="sponsor_message">Если я облегчил вашу современную жизнь, пожалуйста, рассмотрите возможность спонсорства.</string>
     <string name="action_start">Запустить</string>
-    <string name="location_permission_title">Разрешение на местоположение</string>
-    <string name="location_permission_description"><![CDATA[Ваш профиль содержит <strong><tt>wifi_ssid</tt> или <tt>wifi_bssid</tt> правила маршрутизации</strong>. Для их работы ULtunnel использует <strong>разрешение на местоположение</strong> <strong>в фоне</strong>, чтобы получить информацию о подключённой Wi-Fi сети. Информация будет использоваться <strong>только для маршрутизации</strong>.]]></string>
-    <string name="location_permission_background_description"><![CDATA[На Android 10 и выше требуется разрешение на <strong>фоновое местоположение</strong>. Выберите <strong>Разрешить всегда</strong>, чтобы предоставить разрешение.]]></string>
     <string name="open_settings">Открыть настройки</string>
     <string name="fab_description">Start/Strop VPN</string>
     <string name="message_scan_app_no_apps_found">Совпадающих приложений не найдено</string>
