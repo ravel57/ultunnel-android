@@ -153,10 +153,6 @@ object DefaultNetworkListener {
 			runBlocking { networkActor.send(NetworkMessage.Update(network)) }
 		}
 
-		override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-			runBlocking { networkActor.send(NetworkMessage.Update(network)) }
-		}
-
 		override fun onLost(network: Network) = runBlocking {
 			networkActor.send(
 				NetworkMessage.Lost(

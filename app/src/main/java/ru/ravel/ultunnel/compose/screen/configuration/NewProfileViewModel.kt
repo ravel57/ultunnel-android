@@ -9,6 +9,7 @@ import ru.ravel.ultunnel.R
 import ru.ravel.ultunnel.database.Profile
 import ru.ravel.ultunnel.database.ProfileManager
 import ru.ravel.ultunnel.database.TypedProfile
+import ru.ravel.ultunnel.utils.HTTPClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -308,11 +309,6 @@ class NewProfileViewModel(application: Application) : AndroidViewModel(applicati
 
         // Create profile in database and select it
         ProfileManager.create(profile, andSelect = true)
-
-        // Reconfigure updater if auto-update is enabled
-        if (state.autoUpdate) {
-            UpdateProfileWork.reconfigureUpdater()
-        }
 
         return profile
     }

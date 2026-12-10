@@ -3,8 +3,8 @@
     <shortcut
         android:icon="@mipmap/ic_launcher"
         android:shortcutId="toggle"
-        android:shortcutLongLabel="@string/quick_toggle"
-        android:shortcutShortLabel="@string/quick_toggle">
+        android:shortcutLongLabel="@string/action_toggle"
+        android:shortcutShortLabel="@string/action_toggle">
         <intent
             android:action="android.intent.action.MAIN"
             android:targetClass="ru.ravel.ultunnel.ui.ShortcutActivity"

@@ -28,6 +28,7 @@ import ru.ravel.ultunnel.utils.AppLifecycleObserver
 import ru.ravel.ultunnel.utils.HookModuleUpdateNotifier
 import ru.ravel.ultunnel.utils.HookStatusClient
 import ru.ravel.ultunnel.utils.PrivilegeSettingsClient
+import ru.ravel.ultunnel.vendor.PackageQueryManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
@@ -76,6 +77,7 @@ class Application : Application() {
 			}.onFailure {
 				Log.w("Application", "PrivilegeSettingsClient disabled", it)
 			}
+			PackageQueryManager.registerListeners()
 			runCatching {
 				setupLibbox()
 			}.onFailure {

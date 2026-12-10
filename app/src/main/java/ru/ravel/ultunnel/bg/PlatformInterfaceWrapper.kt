@@ -26,6 +26,7 @@ import io.nekohasekai.libbox.WIFIState
 import ru.ravel.ultunnel.Application
 import ru.ravel.ultunnel.ktx.toList
 import ru.ravel.ultunnel.ktx.toStringIterator
+import ru.ravel.ultunnel.vendor.PackageQueryManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import java.io.File
@@ -78,9 +79,9 @@ interface PlatformInterfaceWrapper : PlatformInterface {
 				} else {
 					Libbox.findConnectionOwner(ipProtocol, sourceAddress, sourcePort, destinationAddress, destinationPort)
 				}
-			val packages = Application.packageManager.getPackagesForUid(owner.userId)
-			owner.userName = packages?.firstOrNull() ?: ""
-			owner.setAndroidPackageNames(StringArray((packages?.toList() ?: emptyList()).iterator()))
+			val packages = PackageQueryManager.getPackagesForUid(owner.userId)
+			owner.userName = packages.firstOrNull() ?: ""
+			owner.setAndroidPackageNames(StringArray(packages.iterator()))
 			owner
 		} catch (e: Exception) {
 			// Не пробрасываем ошибку в ядро: при неудачном поиске владельца соединение
@@ -323,7 +324,7 @@ interface PlatformInterfaceWrapper : PlatformInterface {
 	}
 
 	override fun lookupUser(username: String?): io.nekohasekai.libbox.PlatformUser {
-		val resolved = UserResolver.resolve(Application.packageManager, username!!)
+		val resolved = UserResolver.resolve(username!!, PackageQueryManager::getApplicationInfo)
 		val platformUser = io.nekohasekai.libbox.PlatformUser()
 		platformUser.username = resolved.packageName
 		platformUser.uid = resolved.uid

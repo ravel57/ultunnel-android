@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
 import ru.ravel.ultunnel.R
 import ru.ravel.ultunnel.compose.screen.profileoverride.PerAppProxyScanner
 import ru.ravel.ultunnel.database.Settings
+import ru.ravel.ultunnel.vendor.PackageQueryManager
 
 class AppChangeReceiver : BroadcastReceiver() {
 
@@ -21,6 +22,8 @@ class AppChangeReceiver : BroadcastReceiver() {
 
 	override fun onReceive(context: Context, intent: Intent) {
 		Log.d(TAG, "onReceive: ${intent.action}")
+		PackageQueryManager.invalidateCache()
+		if (intent.action == Intent.ACTION_PACKAGE_REMOVED) return
 		val pendingResult = goAsync()
 		CoroutineScope(Dispatchers.IO).launch {
 			try {

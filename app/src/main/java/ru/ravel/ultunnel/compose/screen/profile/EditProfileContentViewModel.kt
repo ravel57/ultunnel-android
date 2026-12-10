@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.nekohasekai.libbox.Libbox
+import ru.ravel.ultunnel.Application
+import ru.ravel.ultunnel.R
 import ru.ravel.ultunnel.compat.ProfileCodeEditor
 import ru.ravel.ultunnel.compat.ProfileEditorColors
 import ru.ravel.ultunnel.database.Profile
@@ -154,7 +156,7 @@ class EditProfileContentViewModel(private val profileId: Long, initialIsReadOnly
             try {
                 val loadedProfile =
                     ProfileManager.get(profileId)
-                        ?: throw IllegalArgumentException("Profile not found")
+                        ?: throw IllegalArgumentException(Application.application.getString(R.string.error_profile_not_found))
                 profile = loadedProfile
 
                 // Just load the content, we already have profile metadata from Intent

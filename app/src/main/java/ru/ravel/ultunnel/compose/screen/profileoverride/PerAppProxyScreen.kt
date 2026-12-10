@@ -11,6 +11,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
+import ru.ravel.ultunnel.Application
 import ru.ravel.ultunnel.R
 import ru.ravel.ultunnel.compose.base.UiEvent
 import ru.ravel.ultunnel.compose.base.rememberApplyServiceChangeNotifier
@@ -83,6 +85,8 @@ import ru.ravel.ultunnel.compose.shared.AppSelectionCard
 import ru.ravel.ultunnel.compose.shared.PackageCache
 import ru.ravel.ultunnel.compose.shared.SortMode
 import ru.ravel.ultunnel.compose.shared.buildDisplayPackages
+import ru.ravel.ultunnel.compose.shared.loadPackageCaches
+import ru.ravel.ultunnel.compose.shared.rememberAppIconCache
 import ru.ravel.ultunnel.compose.topbar.LocalScaffoldPadding
 import ru.ravel.ultunnel.compose.topbar.OverrideTopBar
 import ru.ravel.ultunnel.constant.Status
@@ -171,7 +175,7 @@ fun PerAppProxyScreen(
                 sortMode = sortMode,
                 sortReverse = sortReverse,
             )
-        currentPackages = displayPackages
+        updateCurrentPackages(searchQuery)
     }
 
     fun saveSelectedApplications(newUids: Set<Int>) {
@@ -254,14 +258,10 @@ fun PerAppProxyScreen(
                         } else {
                             Settings.PER_APP_PROXY_EXCLUDE
                         }
-                    val installedPackages = PackageQueryManager.getInstalledPackages(packageManagerFlags)
-                    val packageManager = context.packageManager
-                    val packageCaches =
-                        installedPackages.mapNotNull { packageInfo ->
-                            if (packageInfo.packageName == context.packageName) return@mapNotNull null
-                            val appInfo = packageInfo.applicationInfo ?: return@mapNotNull null
-                            PackageCache(packageInfo, appInfo, packageManager)
-                        }
+                    val installedPackages =
+                        PackageQueryManager.getInstalledPackages(packageManagerFlags)
+                            .filter { it.packageName != context.packageName }
+                    val packageCaches = loadPackageCaches(context.packageManager, installedPackages)
                     val selectedPackageNames = Settings.perAppProxyList.toMutableSet()
                     val selectedUidSet =
                         packageCaches.mapNotNull { packageCache ->
@@ -293,7 +293,6 @@ fun PerAppProxyScreen(
         packages = loadResult.packages
         selectedUids = loadResult.selectedUids
         applyFilter()
-        updateCurrentPackages(searchQuery)
         isLoading = false
     }
 
@@ -422,20 +421,14 @@ fun PerAppProxyScreen(
     }
 
     val scaffoldPadding = LocalScaffoldPadding.current
+    val iconCache = rememberAppIconCache()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
             .padding(scaffoldPadding),
     ) {
-        AnimatedVisibility(
-            visible = isLoading,
-            enter = fadeIn(),
-            exit = fadeOut(),
-        ) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        }
-
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -501,24 +494,34 @@ fun PerAppProxyScreen(
             )
         }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding =
-            androidx.compose.foundation.layout.PaddingValues(
-                horizontal = 16.dp,
-                vertical = 12.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(currentPackages, key = { it.packageName }) { packageCache ->
-                AppSelectionCard(
-                    packageCache = packageCache,
-                    selected = selectedUids.contains(packageCache.uid),
-                    onToggle = { selected -> toggleSelection(packageCache, selected) },
-                    onCopyLabel = { clipboardText = packageCache.applicationLabel },
-                    onCopyPackage = { clipboardText = packageCache.packageName },
-                    onCopyUid = { clipboardText = packageCache.uid.toString() },
-                )
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding =
+                androidx.compose.foundation.layout.PaddingValues(
+                    horizontal = 16.dp,
+                    vertical = 12.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(currentPackages, key = { it.packageName }) { packageCache ->
+                    AppSelectionCard(
+                        packageCache = packageCache,
+                        iconCache = iconCache,
+                        selected = selectedUids.contains(packageCache.uid),
+                        onToggle = { selected -> toggleSelection(packageCache, selected) },
+                        onCopyLabel = { clipboardText = packageCache.applicationLabel },
+                        onCopyPackage = { clipboardText = packageCache.packageName },
+                        onCopyUid = { clipboardText = packageCache.uid.toString() },
+                    )
+                }
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isLoading,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
         }
     }

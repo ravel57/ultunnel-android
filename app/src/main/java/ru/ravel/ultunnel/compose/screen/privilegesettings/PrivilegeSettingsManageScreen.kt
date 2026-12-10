@@ -61,6 +61,7 @@ import ru.ravel.ultunnel.compose.shared.AppSelectionCard
 import ru.ravel.ultunnel.compose.shared.PackageCache
 import ru.ravel.ultunnel.compose.shared.SortMode
 import ru.ravel.ultunnel.compose.shared.buildDisplayPackages
+import ru.ravel.ultunnel.compose.shared.rememberAppIconCache
 import ru.ravel.ultunnel.compose.topbar.LocalScaffoldPadding
 import ru.ravel.ultunnel.compose.topbar.OverrideTopBar
 import ru.ravel.ultunnel.constant.Status
@@ -464,6 +465,7 @@ fun PrivilegeSettingsManageScreen(
 	}
 
 	val scaffoldPadding = LocalScaffoldPadding.current
+	val iconCache = rememberAppIconCache()
 
 	Column(
 		modifier = Modifier
@@ -552,6 +554,7 @@ fun PrivilegeSettingsManageScreen(
 			items(currentPackages, key = { it.packageName }) { packageCache ->
 				AppSelectionCard(
 					packageCache = packageCache,
+					iconCache = iconCache,
 					selected = selectedUids.contains(packageCache.uid),
 					onToggle = { selected -> toggleSelection(packageCache, selected) },
 					onCopyLabel = { clipboardText = packageCache.applicationLabel },
