@@ -105,4 +105,9 @@
     <string name="app_section_connection">Подключение</string>
     <string name="app_section_subscription">Подписка</string>
     <string name="app_section_about">О приложении</string>
+    <string name="appearance_title">Оформление</string>
+    <string name="appearance_theme">Тема</string>
+    <string name="appearance_system">Системная</string>
+    <string name="appearance_light">Светлая</string>
+    <string name="appearance_dark">Тёмная</string>
 </resources>

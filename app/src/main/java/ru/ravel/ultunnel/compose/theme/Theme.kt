@@ -1,7 +1,10 @@
 package ru.ravel.ultunnel.compose.theme
 
 import android.app.Activity
+import android.content.Context
 import android.os.Build
+import androidx.annotation.StringRes
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -18,6 +21,30 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import ru.ravel.ultunnel.R
+
+enum class Appearance(val nightMode: Int, @StringRes val title: Int) {
+    SYSTEM(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM, R.string.appearance_system),
+    LIGHT(AppCompatDelegate.MODE_NIGHT_NO, R.string.appearance_light),
+    DARK(AppCompatDelegate.MODE_NIGHT_YES, R.string.appearance_dark);
+
+    fun save(context: Context) {
+        preferences(context).edit().putString(KEY, name).apply()
+        AppCompatDelegate.setDefaultNightMode(nightMode)
+    }
+
+    companion object {
+        private const val KEY = "appearance"
+
+        fun load(context: Context): Appearance {
+            val saved = preferences(context).getString(KEY, null)
+            return entries.firstOrNull { it.name == saved } ?: SYSTEM
+        }
+
+        private fun preferences(context: Context) =
+            context.getSharedPreferences("ui_preferences", Context.MODE_PRIVATE)
+    }
+}
 
 private val DarkColorScheme =
     darkColorScheme(

@@ -10,6 +10,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
 import android.util.Log
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.getSystemService
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.SetupOptions
@@ -22,6 +23,7 @@ import ru.ravel.ultunnel.bg.SubscriptionRefreshWorker
 import ru.ravel.ultunnel.bg.EventNotifier
 import ru.ravel.ultunnel.update.AppUpdateWorker
 import ru.ravel.ultunnel.compose.screen.tools.TaildropFiles
+import ru.ravel.ultunnel.compose.theme.Appearance
 import ru.ravel.ultunnel.constant.Bugs
 import ru.ravel.ultunnel.database.Settings
 import ru.ravel.ultunnel.utils.AppLifecycleObserver
@@ -51,6 +53,7 @@ class Application : Application() {
 
 	override fun onCreate() {
 		super.onCreate()
+		AppCompatDelegate.setDefaultNightMode(Appearance.load(this).nightMode)
 		AppLifecycleObserver.register(this)
 
 //        Seq.setContext(this)

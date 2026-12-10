@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PowerSettingsNew
@@ -82,6 +83,7 @@ import ru.ravel.ultunnel.R
 import ru.ravel.ultunnel.bg.SubscriptionRefreshWorker
 import ru.ravel.ultunnel.compose.base.UiEvent
 import ru.ravel.ultunnel.compose.base.rememberApplyServiceChangeNotifier
+import ru.ravel.ultunnel.compose.theme.Appearance
 import ru.ravel.ultunnel.compose.topbar.LocalScaffoldPadding
 import ru.ravel.ultunnel.compose.topbar.OverrideTopBar
 import ru.ravel.ultunnel.constant.Status
@@ -129,6 +131,9 @@ fun AppSettingsScreen(
     var notificationEnabled by remember { mutableStateOf(true) }
     var dynamicNotification by remember { mutableStateOf(Settings.dynamicNotification) }
     var showDisableNotificationDialog by remember { mutableStateOf(false) }
+
+    var appearance by remember { mutableStateOf(Appearance.load(context)) }
+    var showAppearanceMenu by remember { mutableStateOf(false) }
 
     var showLanguageDialog by remember { mutableStateOf(false) }
     val availableLocales = remember { getSupportedLocales(context) }
@@ -229,6 +234,38 @@ fun AppSettingsScreen(
                 bottom = scaffoldPadding.calculateBottomPadding() + 16.dp,
             ),
     ) {
+        SectionHeader(stringResource(R.string.appearance_title))
+        SettingsCard {
+            Box {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.appearance_theme)) },
+                    supportingContent = { Text(stringResource(appearance.title)) },
+                    leadingContent = {
+                        Icon(Icons.Outlined.DarkMode, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    },
+                    modifier = Modifier.clickable { showAppearanceMenu = true },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+                DropdownMenu(
+                    expanded = showAppearanceMenu,
+                    onDismissRequest = { showAppearanceMenu = false },
+                ) {
+                    Appearance.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(option.title)) },
+                            onClick = {
+                                showAppearanceMenu = false
+                                if (option != appearance) {
+                                    appearance = option
+                                    option.save(context)
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
         // Launch Section
         SectionHeader(stringResource(R.string.app_section_launch))
         SettingsCard {
