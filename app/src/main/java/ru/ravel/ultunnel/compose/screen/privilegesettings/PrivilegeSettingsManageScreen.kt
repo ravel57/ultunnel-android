@@ -61,6 +61,7 @@ import ru.ravel.ultunnel.compose.shared.AppSelectionCard
 import ru.ravel.ultunnel.compose.shared.PackageCache
 import ru.ravel.ultunnel.compose.shared.SortMode
 import ru.ravel.ultunnel.compose.shared.buildDisplayPackages
+import ru.ravel.ultunnel.compose.shared.loadPackageCaches
 import ru.ravel.ultunnel.compose.shared.rememberAppIconCache
 import ru.ravel.ultunnel.compose.topbar.LocalScaffoldPadding
 import ru.ravel.ultunnel.compose.topbar.OverrideTopBar
@@ -282,12 +283,7 @@ fun PrivilegeSettingsManageScreen(
 			withContext(Dispatchers.IO) {
 				try {
 					val installedPackages = PackageQueryManager.getInstalledPackages(packageManagerFlags)
-					val packageManager = context.packageManager
-					val packageCaches =
-						installedPackages.mapNotNull { packageInfo ->
-							val appInfo = packageInfo.applicationInfo ?: return@mapNotNull null
-							PackageCache(packageInfo, appInfo, packageManager)
-						}
+					val packageCaches = loadPackageCaches(context.packageManager, installedPackages)
 					val selectedPackageNames = Settings.privilegeSettingsList.toMutableSet()
 					val selectedUidSet =
 						packageCaches.mapNotNull { packageCache ->

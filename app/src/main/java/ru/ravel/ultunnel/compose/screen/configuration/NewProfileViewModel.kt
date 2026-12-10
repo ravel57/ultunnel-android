@@ -18,7 +18,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.ravel.ultunnel.bg.UpdateProfileWork
-import ru.ravel.ultunnel.utils.HTTPClient
 import java.io.File
 import java.io.InputStream
 import java.util.Date

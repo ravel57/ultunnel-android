@@ -12,7 +12,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import ru.ravel.ultunnel.constant.Status
 import java.util.Date
 
 class HookLogViewModel : BaseLogViewModel() {
