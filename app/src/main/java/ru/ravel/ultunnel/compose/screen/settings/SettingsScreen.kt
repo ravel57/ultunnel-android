@@ -1,14 +1,8 @@
 package ru.ravel.ultunnel.compose.screen.settings
 
-import android.text.format.DateUtils
-import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.outlined.AltRoute
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.SystemUpdate
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Switch
-import kotlinx.coroutines.Dispatchers
-import ru.ravel.ultunnel.bg.SubscriptionRefreshWorker
 import ru.ravel.ultunnel.update.UltunnelUpdater
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,7 +66,7 @@ import ru.ravel.ultunnel.utils.ProfileConfigsUpdater
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(navController: NavController) {
+fun SettingsScreen(navController: NavController, showStartFab: Boolean = false) {
 	OverrideTopBar {
 		TopAppBar(
 			title = { Text(stringResource(R.string.title_settings)) },
@@ -86,10 +80,6 @@ fun SettingsScreen(navController: NavController) {
 	val hasPendingPrivilegeUpdate = HookModuleUpdateNotifier.isUpgrade(hookStatus)
 	// Ключ доступа (как в старом коде: хранится в Settings.accessKey)
 	var accessKey by remember { mutableStateOf(Settings.accessKey) }
-	var subscriptionAutoUpdate by remember { mutableStateOf(Settings.subscriptionAutoUpdate) }
-	var subscriptionHours by remember { mutableStateOf(Settings.subscriptionUpdateHours) }
-	var subscriptionUpdatedAt by remember { mutableStateOf(Settings.subscriptionUpdatedAt) }
-	var showIntervalMenu by remember { mutableStateOf(false) }
 	val appUpdate by UltunnelUpdater.state.collectAsState()
 
 	LaunchedEffect(Unit) {
@@ -97,6 +87,7 @@ fun SettingsScreen(navController: NavController) {
 	}
 
 	val scaffoldPadding = LocalScaffoldPadding.current
+	val bottomPadding = if (showStartFab) 112.dp else 8.dp
 
 	Column(
 		modifier =
@@ -106,7 +97,7 @@ fun SettingsScreen(navController: NavController) {
 				.verticalScroll(rememberScrollState())
 			.padding(
 				top = scaffoldPadding.calculateTopPadding() + 8.dp,
-				bottom = scaffoldPadding.calculateBottomPadding() + 8.dp,
+				bottom = scaffoldPadding.calculateBottomPadding() + bottomPadding,
 			),
 	) {
 		// General Settings Group
@@ -143,7 +134,6 @@ fun SettingsScreen(navController: NavController) {
 					scope.launch {
 						if (Settings.accessKey.isBlank()) return@launch
 						ProfileConfigsUpdater.refreshProfiles(context)
-						subscriptionUpdatedAt = Settings.subscriptionUpdatedAt
 						navController.navigate(Screen.Dashboard.route) {
 							popUpTo(navController.graph.findStartDestination().id) { saveState = true }
 							launchSingleTop = true
@@ -157,55 +147,30 @@ fun SettingsScreen(navController: NavController) {
 				}
 
 				ListItem(
-					headlineContent = { Text(stringResource(R.string.subscription_auto_update_title)) },
-					supportingContent = {
+					headlineContent = {
 						Text(
-							if (subscriptionUpdatedAt > 0) {
-								stringResource(
-									R.string.subscription_updated_at,
-									DateUtils.getRelativeTimeSpanString(subscriptionUpdatedAt).toString(),
-								)
-							} else {
-								stringResource(R.string.subscription_auto_update_description)
-							},
+							stringResource(R.string.title_app_settings),
+							style = MaterialTheme.typography.bodyLarge,
+						)
+					},
+					leadingContent = {
+						Icon(
+							imageVector = Icons.Outlined.Info,
+							contentDescription = null,
+							tint = MaterialTheme.colorScheme.primary,
 						)
 					},
 					trailingContent = {
-						Switch(checked = subscriptionAutoUpdate, onCheckedChange = { checked ->
-							subscriptionAutoUpdate = checked
-							scope.launch(Dispatchers.IO) {
-								Settings.subscriptionAutoUpdate = checked
-								SubscriptionRefreshWorker.schedule(context)
-							}
-						})
+						if (appUpdate.available != null) {
+							Badge(containerColor = MaterialTheme.colorScheme.primary)
+						}
 					},
+					modifier =
+						Modifier
+							.clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+							.clickable { navController.navigate("settings/app") },
 					colors = ListItemDefaults.colors(containerColor = Color.Transparent),
 				)
-				if (subscriptionAutoUpdate) {
-					Box {
-						ListItem(
-							headlineContent = { Text(stringResource(R.string.subscription_interval_title)) },
-							trailingContent = { Text(stringResource(R.string.subscription_interval_hours, subscriptionHours)) },
-							modifier = Modifier.clickable { showIntervalMenu = true },
-							colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-						)
-						DropdownMenu(expanded = showIntervalMenu, onDismissRequest = { showIntervalMenu = false }) {
-							SubscriptionRefreshWorker.INTERVAL_HOURS.forEach { hours ->
-								DropdownMenuItem(
-									text = { Text(stringResource(R.string.subscription_interval_hours, hours)) },
-									onClick = {
-										showIntervalMenu = false
-										subscriptionHours = hours
-										scope.launch(Dispatchers.IO) {
-											Settings.subscriptionUpdateHours = hours
-											SubscriptionRefreshWorker.schedule(context)
-										}
-									},
-								)
-							}
-						}
-					}
-				}
 
 				ListItem(
 					headlineContent = {
@@ -232,10 +197,7 @@ fun SettingsScreen(navController: NavController) {
 							Badge(containerColor = MaterialTheme.colorScheme.primary)
 						}
 					},
-					modifier =
-						Modifier
-							.clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-							.clickable { navController.navigate("settings/app_update") },
+					modifier = Modifier.clickable { navController.navigate("settings/app_update") },
 					colors = ListItemDefaults.colors(containerColor = Color.Transparent),
 				)
 

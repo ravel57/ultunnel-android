@@ -46,16 +46,19 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONObject
+import kotlinx.coroutines.CancellationException
 import ru.ravel.ultunnel.utils.ProfileCheckConfigBuilder
 import ru.ravel.ultunnel.utils.RoutingConfig
 import ru.ravel.ultunnel.utils.ProfileRanking
+import ru.ravel.ultunnel.utils.speedtest.IperfSessionEndpoint
+import ru.ravel.ultunnel.utils.speedtest.ServerSpeedTester
 import java.util.concurrent.atomic.AtomicLong
 import ru.ravel.ultunnel.Application
 import ru.ravel.ultunnel.R
 import ru.ravel.ultunnel.constant.Action
 import ru.ravel.ultunnel.constant.Alert
 import ru.ravel.ultunnel.constant.Status
+import ru.ravel.ultunnel.database.Profile
 import ru.ravel.ultunnel.database.ProfileManager
 import ru.ravel.ultunnel.database.Settings
 import ru.ravel.ultunnel.ktx.hasPermission
@@ -68,6 +71,8 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 	companion object {
 		private const val PROFILE_UPDATE_INTERVAL = 15L * 60 * 1000 // 15 minutes in milliseconds
 		private const val TAG = "BoxService"
+		internal const val EXTRA_KEEP_SELECTED_PROFILE = "ru.ravel.ultunnel.keep_selected_profile"
+		internal const val EXTRA_CHECK_PROFILES = "ru.ravel.ultunnel.check_profiles"
 		internal val userActionVersion = AtomicLong()
 
 		fun onUserProfileSelection() { userActionVersion.incrementAndGet() }
@@ -91,7 +96,6 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 					ProxyService::class.java
 				} else {
 					withContext(Dispatchers.IO) {
-						runCatching { ProfileRanking.applyAutoBest() }
 						Settings.rebuildServiceMode()
 					}
 					Settings.serviceClass()
@@ -148,6 +152,60 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 		}
 	}
 
+	private fun matchesServiceMode(profile: Profile): Boolean = runCatching {
+		Libbox.hasTunInbound(File(profile.typed.path).readText()) == (service is VPNService)
+	}.getOrDefault(false)
+
+	private suspend fun firstWorkingProfile(
+		ports: Map<Long, Int>,
+		allowed: () -> Boolean,
+		accept: suspend (Long, Int) -> Boolean = { _, _ -> true },
+	): Long? {
+		for (group in ports.entries.chunked(3)) {
+			if (!allowed()) return null
+			val reachable = coroutineScope {
+				group.map { (id, port) -> async { ConnectionRecovery.probe(port, allowed) to id } }.awaitAll()
+			}
+			for ((healthy, id) in reachable) {
+				if (!allowed()) return null
+				if (healthy && accept(id, ports.getValue(id))) return id
+			}
+		}
+		return null
+	}
+
+	private suspend fun findStartupProfile(allowed: () -> Boolean): Profile? = withTimeoutOrNull(60_000.milliseconds) {
+		val profiles = ProfileManager.list().filter(::matchesServiceMode)
+		val selectedProfile = Settings.selectedProfile
+		val candidates = if (Settings.autoBestServer) {
+			ProfileRanking.order(profiles, ProfileRanking.names()) { it.name }
+		} else {
+			profiles.sortedBy { it.id != selectedProfile }
+		}
+		for (batch in candidates.chunked(9)) {
+			if (!allowed()) return@withTimeoutOrNull null
+			val checks = ProfileCheckConfigBuilder.build(batch)
+			val content = checks.content ?: continue
+			commandServer.startOrReloadService(content, OverrideOptions())
+			val winner = firstWorkingProfile(checks.ports, allowed)
+			if (winner != null) return@withTimeoutOrNull batch.first { it.id == winner }
+		}
+		null
+	}
+
+	private suspend fun recoverySpeedOK(profile: Profile, port: Int, sni: String?): Boolean = try {
+		val typed = profile.typed
+		val endpoint = IperfSessionEndpoint.resolve(typed.speedtestBaseURL, typed.subscriptionURL.ifBlank { typed.remoteURL }, sni)
+		val mbps = withTimeoutOrNull(15_000.milliseconds) { ServerSpeedTester.measureRecoveryDownload(port, endpoint) }
+		Log.i(TAG, "Automatic recovery profile ${profile.id}: download ${mbps ?: "timeout"} Mbit/s")
+		mbps != null && mbps >= 1.0
+	} catch (e: CancellationException) {
+		throw e
+	} catch (e: Exception) {
+		Log.w(TAG, "Automatic recovery profile ${profile.id}: speed test failed (${e.javaClass.simpleName})")
+		false
+	}
+
 	private suspend fun recoverConnection(valid: () -> Boolean): Boolean = runtimeMutex.withLock {
 		if (!serviceWanted || !valid()) return@withLock false
 		val originalId = Settings.selectedProfile
@@ -160,16 +218,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 		}
 		if (originalPort != null && ConnectionRecovery.probe(originalPort, allowed)) return@withLock false
 		if (!allowed()) return@withLock false
-		val candidates = ProfileManager.list().filter { profile ->
-			profile.id != originalId && runCatching {
-				val config = JSONObject(File(profile.typed.path).readText())
-				val inbounds = config.optJSONArray("inbounds")
-				val tun = inbounds != null && (0 until inbounds.length()).any {
-					inbounds.optJSONObject(it)?.optString("type") == "tun"
-				}
-				tun == (service is VPNService)
-			}.getOrDefault(false)
-		}
+		val candidates = ProfileManager.list().filter { it.id != originalId && matchesServiceMode(it) }
 		if (candidates.isEmpty() || !allowed()) return@withLock false
 		// С автовыбором замену ищем в порядке рейтинга последней проверки.
 		val ordered = if (Settings.autoBestServer) {
@@ -183,6 +232,8 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 		recoveryCursor = (recoveryCursor + batch.size) % candidates.size
 		val checks = ProfileCheckConfigBuilder.build(batch)
 		val checkContent = checks.content ?: return@withLock false
+		val profilesById = batch.associateBy { it.id }
+		val panelSNIs = IperfSessionEndpoint.siblingSnis(batch.map { it.name to checks.panelSNIs[it.id] })
 		if (!allowed()) return@withLock false
 		val merged = RecoveryConfig.withCandidates(originalContent, checkContent)
 		Libbox.checkConfig(merged)
@@ -194,17 +245,11 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 			commandServer.startOrReloadService(merged, buildOverrideOptions())
 			recovery.runtimeReloaded()
 			val winner = withTimeoutOrNull(60_000.milliseconds) {
-				var found: Long? = null
-				for (group in checks.ports.entries.chunked(3)) {
-					if (!allowed()) break
-					val results = coroutineScope {
-						group.map { (id, port) -> async { id to ConnectionRecovery.probe(port, allowed) } }.awaitAll()
-					}
-					if (!allowed()) break
-					found = results.firstOrNull { it.second }?.first
-					if (found != null) break
+				firstWorkingProfile(checks.ports, allowed) { id, port ->
+					val profile = profilesById.getValue(id)
+					val sni = checks.panelSNIs[id] ?: panelSNIs[IperfSessionEndpoint.serverKey(profile.name)]
+					recoverySpeedOK(profile, port, sni)
 				}
-				found
 			} ?: return@withLock false
 			if (!allowed()) return@withLock false
 			val profile = ProfileManager.get(winner) ?: return@withLock false
@@ -374,19 +419,30 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 		return profile.name to content
 	}
 
-	private suspend fun startService() = runtimeMutex.withLock {
+	private suspend fun startService(keepSelectedProfile: Boolean, checkProfiles: Boolean) = runtimeMutex.withLock {
 		try {
-			val (profileName, rawContent) = loadServiceConfig() ?: return@withLock
 			if (!serviceWanted) return@withLock
+			DefaultNetworkMonitor.start()
+			Application.application.reloadSetupOptions()
+			val selectionVersion = userActionVersion.get()
+			val allowed = { serviceWanted && userActionVersion.get() == selectionVersion }
+			val startupProfile = if (!configCheckMode && !keepSelectedProfile && (checkProfiles || Settings.autoBestServer)) {
+				val working = findStartupProfile(allowed)
+				if (!serviceWanted) return@withLock
+				if (working == null || !allowed()) {
+					stopAndAlert(Alert.StartService, service.getString(R.string.auto_best_server_no_working_profile))
+					return@withLock
+				}
+				working
+			} else null
+			val (profileName, rawContent) = startupProfile?.let { it.name to File(it.typed.path).readText() }
+				?: loadServiceConfig() ?: return@withLock
 			val content = monitoredContent(rawContent)
 
 			lastProfileName = profileName
 			withContext(Dispatchers.Main) {
 				notification.show(lastProfileName, R.string.status_starting)
 			}
-
-			DefaultNetworkMonitor.start()
-			Application.application.reloadSetupOptions()
 
 			try {
 				commandServer.startOrReloadService(
@@ -413,6 +469,15 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 			}
 
 			if (!serviceWanted) return@withLock
+			if (startupProfile != null) {
+				if (!allowed()) {
+					stopAndAlert(Alert.StartService, service.getString(R.string.auto_best_server_no_working_profile))
+					return@withLock
+				}
+				Settings.selectedProfile = startupProfile.id
+				Settings.dataStore.flush()
+				withContext(Dispatchers.Main) { ProfileManager.notifySelectionChanged() }
+			}
 			activeContent = content
 			status.postValue(Status.Started)
 			withContext(Dispatchers.Main) {
@@ -583,7 +648,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 
 	@OptIn(DelicateCoroutinesApi::class)
 	@Suppress("SameReturnValue")
-	internal fun onStartCommand(): Int {
+	internal fun onStartCommand(intent: Intent?): Int {
 		if (status.value != Status.Stopped) return Service.START_NOT_STICKY
 		serviceWanted = true
 		status.value = Status.Starting
@@ -616,7 +681,10 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 					return@launch
 				}
 			}
-			startService()
+			startService(
+				keepSelectedProfile = intent?.getBooleanExtra(EXTRA_KEEP_SELECTED_PROFILE, false) == true,
+				checkProfiles = intent?.getBooleanExtra(EXTRA_CHECK_PROFILES, false) == true,
+			)
 		}
 		return Service.START_NOT_STICKY
 	}

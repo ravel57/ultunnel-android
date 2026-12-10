@@ -17,7 +17,7 @@ sealed class UiEvent {
 
     data class Navigate(val route: String) : UiEvent()
 
-    object RequestStartService : UiEvent()
+    data class RequestStartService(val keepSelectedProfile: Boolean = false) : UiEvent()
 
     data class ApplyServiceChange(val mode: Mode) : UiEvent() {
         enum class Mode {

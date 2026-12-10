@@ -29,7 +29,7 @@ class VPNService :
 
 	private val service = BoxService(this, this)
 
-	override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = service.onStartCommand()
+	override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = service.onStartCommand(intent)
 
 	override fun onBind(intent: Intent): IBinder {
 		val binder = super.onBind(intent)
@@ -81,6 +81,7 @@ class VPNService :
 		}
 
 		val inet6Address = options.inet6Address
+		val hasInet6Address = inet6Address.hasNext()
 		while (inet6Address.hasNext()) {
 			val address = inet6Address.next()
 			builder.addAddress(address.address(), address.prefix())
@@ -109,7 +110,7 @@ class VPNService :
 					while (inet6RouteAddress.hasNext()) {
 						builder.addRoute(inet6RouteAddress.next().toIpPrefix())
 					}
-				} else if (options.inet6Address.hasNext()) {
+				} else if (hasInet6Address) {
 					builder.addRoute("::", 0)
 				}
 

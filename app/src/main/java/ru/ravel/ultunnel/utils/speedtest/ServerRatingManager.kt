@@ -54,10 +54,19 @@ data class ServerMeasurement(
 	val speedMeasuredAt: Long? = null,
 ) {
 	val available: Boolean get() = state != MeasureState.Failed && pingMs != null
+	internal val speedMeasurementOrder: Int get() = when {
+		speedError != null -> 2
+		downloadMbps == null -> 1
+		else -> 0
+	}
 
 	/** Итоговый балл 0–100, null — сервер недоступен или ещё не измерялся. */
 	val score: Int? get() = ServerScore.of(this)
 }
+
+internal val serverRatingOrder = compareBy<ServerMeasurement> { it.speedMeasurementOrder }
+	.thenByDescending { it.score }
+	.thenBy { it.pingMs }
 
 /**
  * Балл = взвешенное среднее доступных компонент:
@@ -172,7 +181,7 @@ object ServerRatingManager {
 	private fun updateRanking() {
 		val ranked = _state.value.results
 			.filter { it.state == MeasureState.Done && it.score != null }
-			.sortedWith(compareByDescending<ServerMeasurement> { it.score }.thenBy { it.pingMs })
+			.sortedWith(serverRatingOrder)
 			.map { it.name }
 		if (ranked.isNotEmpty()) runCatching { ProfileRanking.update(ranked) }
 	}

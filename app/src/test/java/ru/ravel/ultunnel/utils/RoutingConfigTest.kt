@@ -57,15 +57,16 @@ class RoutingConfigTest {
 	}
 
 	@Test
-	fun lanBypassGoesAfterHijackDnsBeforeCatchAll() {
+	fun lanBypassGoesAfterIpv6RejectionAndBeforeCatchAll() {
 		val cfg = serverProfile()
 		RoutingConfig.apply(cfg, RoutingConfig.Options(bypassLan = true))
 		val r = rules(cfg)
 		assertEquals(5, r.size)
 		assertEquals("hijack-dns", r[1].optString("action"))
-		assertTrue(r[2].getBoolean("ip_is_private"))
-		assertEquals("direct", r[2].getString("outbound"))
-		assertEquals("reject", r[3].optString("action"))
+		assertEquals("reject", r[2].optString("action"))
+		assertEquals(6, r[2].getInt("ip_version"))
+		assertTrue(r[3].getBoolean("ip_is_private"))
+		assertEquals("direct", r[3].getString("outbound"))
 		// direct-outbound уже был — новых не добавляем
 		assertEquals(3, cfg.getJSONArray("outbounds").length())
 		// повторное применение не дублирует правило
@@ -77,7 +78,7 @@ class RoutingConfigTest {
 	fun directDomainsAddRouteAndDirectDnsRules() {
 		val cfg = serverProfile()
 		RoutingConfig.apply(cfg, RoutingConfig.Options(directDomains = listOf("Example.COM", "https://www.ya.ru/path")))
-		val rule = rules(cfg)[2]
+		val rule = rules(cfg)[3]
 		assertEquals(listOf("example.com", "www.ya.ru"), rule.strings("domain_suffix"))
 		assertEquals("direct", rule.getString("outbound"))
 		val dnsRule = cfg.getJSONObject("dns").getJSONArray("rules").getJSONObject(0)
@@ -96,7 +97,7 @@ class RoutingConfigTest {
 		val r = rules(cfg)
 		// catch-all на прокси убран, reject остался
 		assertFalse(r.any { it.optString("outbound") == "proxy" && !it.has("domain_suffix") })
-		assertTrue(r.any { it.optString("action") == "reject" })
+		assertEquals(6, r[2].getInt("ip_version"))
 		val proxyRule = r.single { it.has("domain_suffix") }
 		assertEquals("proxy", proxyRule.getString("outbound"))
 		assertEquals(listOf("google.com"), proxyRule.strings("domain_suffix"))

@@ -177,35 +177,46 @@ object ServerSpeedTester {
 		sessionUrl: String,
 		onProgress: (Direction, Double) -> Unit,
 	): SpeedResult {
-		suspend fun run(reverse: Boolean, direction: Direction): IperfClient.Result {
-			currentCoroutineContext().ensureActive()
-			val requestedAt = System.nanoTime()
-			val session = openSession(port, sessionUrl)
-			val remainingMs = session.expiresInSeconds * 1000L - (System.nanoTime() - requestedAt) / 1_000_000
-			if (remainingMs <= 0) throw IOException("Сессия iperf3 истекла")
-			val target = if (InetAddresses.isInetAddress(session.host)) {
-				InetSocketAddress(InetAddress.getByName(session.host), session.port)
-			} else {
-				InetSocketAddress.createUnresolved(session.host, session.port)
-			}
-			val client = IperfClient(
-				socketFactory = { Socket(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port))) },
-				connect = { it.connect(target, HTTP_TIMEOUT_MS) },
-			)
-			return withTimeout(minOf(remainingMs, 20_000L).milliseconds) {
-				client.run(reverse, IPERF_DURATION_SECONDS, IPERF_STREAMS) { onProgress(direction, it) }
-			}
-		}
-		val download = run(reverse = true, Direction.Download)
+		val download = runIperf(port, sessionUrl, true, IPERF_DURATION_SECONDS, IPERF_STREAMS) { onProgress(Direction.Download, it) }
 		if (download.bytes <= 0) throw IOException("iperf3: данные не получены")
 		val upload = try {
-			run(reverse = false, Direction.Upload)
+			runIperf(port, sessionUrl, false, IPERF_DURATION_SECONDS, IPERF_STREAMS) { onProgress(Direction.Upload, it) }
 		} catch (e: CancellationException) {
 			throw e
 		} catch (e: Exception) {
 			return SpeedResult(download.mbps, null, e.message ?: "Замер отдачи не удался")
 		}
 		return SpeedResult(download.mbps, upload.mbps)
+	}
+
+	internal suspend fun measureRecoveryDownload(port: Int, sessionUrl: String): Double =
+		runIperf(port, sessionUrl, reverse = true, durationSeconds = 5, streams = 1).mbps
+
+	private suspend fun runIperf(
+		port: Int,
+		sessionUrl: String,
+		reverse: Boolean,
+		durationSeconds: Int,
+		streams: Int,
+		onProgress: (Double) -> Unit = {},
+	): IperfClient.Result {
+		currentCoroutineContext().ensureActive()
+		val requestedAt = System.nanoTime()
+		val session = openSession(port, sessionUrl)
+		val remainingMs = session.expiresInSeconds * 1000L - (System.nanoTime() - requestedAt) / 1_000_000
+		if (remainingMs <= 0) throw IOException("Сессия iperf3 истекла")
+		val target = if (InetAddresses.isInetAddress(session.host)) {
+			InetSocketAddress(InetAddress.getByName(session.host), session.port)
+		} else {
+			InetSocketAddress.createUnresolved(session.host, session.port)
+		}
+		val client = IperfClient(
+			socketFactory = { Socket(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port))) },
+			connect = { it.connect(target, HTTP_TIMEOUT_MS) },
+		)
+		return withTimeout(minOf(remainingMs, 20_000L).milliseconds) {
+			client.run(reverse, durationSeconds, streams, onProgress)
+		}
 	}
 
 	private data class IperfSession(val host: String, val port: Int, val expiresInSeconds: Int)

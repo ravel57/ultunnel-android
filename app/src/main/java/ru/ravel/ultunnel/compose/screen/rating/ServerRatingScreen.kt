@@ -77,6 +77,7 @@ import ru.ravel.ultunnel.utils.speedtest.MeasurePhase
 import ru.ravel.ultunnel.utils.speedtest.MeasureState
 import ru.ravel.ultunnel.utils.speedtest.ServerMeasurement
 import ru.ravel.ultunnel.utils.speedtest.ServerRatingManager
+import ru.ravel.ultunnel.utils.speedtest.serverRatingOrder
 import java.util.Date
 import java.util.Locale
 
@@ -135,7 +136,7 @@ fun ServerRatingScreen(
 
 	val ranked = remember(state.results, sort) { rank(state.results, sort) }
 	val best = remember(state.results) {
-		state.results.filter { it.score != null && it.state != MeasureState.Measuring }.maxByOrNull { it.score!! }
+		state.results.filter { it.score != null && it.state == MeasureState.Done }.minWithOrNull(serverRatingOrder)
 	}
 	val selectProfile: (ServerMeasurement) -> Unit = { item ->
 		onSelectProfile(item.profileId)
@@ -148,7 +149,7 @@ fun ServerRatingScreen(
 			.background(MaterialTheme.colorScheme.surface)
 			.padding(LocalScaffoldPadding.current),
 		// Снизу запас под FAB запуска VPN.
-		contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
+		contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 112.dp),
 		verticalArrangement = Arrangement.spacedBy(12.dp),
 	) {
 		item(key = "controls") {
@@ -223,11 +224,12 @@ fun ServerRatingScreen(
 
 private fun rank(results: List<ServerMeasurement>, sort: RatingSort): List<ServerMeasurement> {
 	val (scored, rest) = results.partition { it.score != null }
+	val bySpeedResult = compareBy<ServerMeasurement> { it.speedMeasurementOrder }
 	val sorted = when (sort) {
-		RatingSort.Score -> scored.sortedWith(compareByDescending<ServerMeasurement> { it.score }.thenBy { it.pingMs })
-		RatingSort.Ping -> scored.sortedBy { it.pingMs }
+		RatingSort.Score -> scored.sortedWith(serverRatingOrder)
+		RatingSort.Ping -> scored.sortedWith(bySpeedResult.thenBy { it.pingMs })
 		RatingSort.Speed -> scored.sortedWith(
-			compareByDescending<ServerMeasurement> { it.downloadMbps ?: -1.0 }.thenBy { it.pingMs },
+			bySpeedResult.thenByDescending { it.downloadMbps }.thenBy { it.pingMs },
 		)
 	}
 	// Без балла: сначала измеряемые, затем не измерявшиеся, в конце недоступные.

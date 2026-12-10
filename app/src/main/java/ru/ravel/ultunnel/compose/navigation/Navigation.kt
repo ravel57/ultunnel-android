@@ -609,7 +609,7 @@ fun NavHost(
         }
 
         composable(Screen.Settings.route) {
-            SettingsScreen(navController = navController)
+            SettingsScreen(navController = navController, showStartFab = showStartFab)
         }
 
         // Settings subscreens with slide animations
@@ -620,7 +620,7 @@ fun NavHost(
             popEnterTransition = slideInFromLeft,
             popExitTransition = slideOutToRight,
         ) {
-            AppSettingsScreen(navController = navController)
+            AppSettingsScreen(navController = navController, serviceStatus = serviceStatus)
         }
 
         composable(

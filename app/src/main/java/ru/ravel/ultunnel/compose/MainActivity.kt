@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -108,7 +109,6 @@ import ru.ravel.ultunnel.bg.PowerReportManager
 import ru.ravel.ultunnel.bg.ServiceConnection
 import ru.ravel.ultunnel.utils.speedtest.ServerRatingManager
 import ru.ravel.ultunnel.utils.CheckServiceRunner
-import ru.ravel.ultunnel.utils.ProfileRanking
 import ru.ravel.ultunnel.update.UltunnelUpdater
 import ru.ravel.ultunnel.bg.ServiceNotification
 import ru.ravel.ultunnel.compat.WindowSizeClassCompat
@@ -170,6 +170,8 @@ class MainActivity :
 	private var showLocalNetworkPermissionDialog by mutableStateOf(false)
 	private var notificationPermissionRequested = false
 	private var localNetworkPermissionRequested = false
+	private var keepSelectedProfileForStart = false
+	private var checkProfilesForStart = false
 	private var showImportProfileDialog by mutableStateOf(false)
 	private var pendingImportProfile by mutableStateOf<Triple<String, String, String>?>(null)
 	private var showImportLocalProfileDialog by mutableStateOf(false)
@@ -183,7 +185,7 @@ class MainActivity :
 		registerForActivityResult(
 			ActivityResultContracts.RequestPermission(),
 		) {
-			startService()
+			startService(keepSelectedProfileForStart, checkProfilesForStart)
 		}
 
 	private val locationPermissionLauncher =
@@ -206,7 +208,7 @@ class MainActivity :
 
 	private val localNetworkPermissionLauncher =
 		registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-			startService()
+			startService(keepSelectedProfileForStart, checkProfilesForStart)
 		}
 
 	private val prepareLauncher =
@@ -261,7 +263,7 @@ class MainActivity :
 		if (savedInstanceState == null && Settings.connectOnLaunch) {
 			launch {
 				delay(600)
-				if (CheckServiceRunner.serviceStatus.value == Status.Stopped) startService()
+				if (CheckServiceRunner.serviceStatus.value == Status.Stopped) startService(checkProfiles = true)
 			}
 		}
 
@@ -338,8 +340,10 @@ class MainActivity :
 	}
 
 	@SuppressLint("NewApi")
-	fun startService() {
+	fun startService(keepSelectedProfile: Boolean = false, checkProfiles: Boolean = false) {
 		if (ServerRatingManager.state.value.running || CheckServiceRunner.busy.value) return
+		keepSelectedProfileForStart = keepSelectedProfile
+		checkProfilesForStart = checkProfiles
 		lifecycleScope.launch {
 			Settings.dataStore.initialize()
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !ServiceNotification.checkPermission()) {
@@ -370,8 +374,9 @@ class MainActivity :
 	}
 
 	private fun startService0() {
+		val keepSelectedProfile = keepSelectedProfileForStart
+		val checkProfiles = checkProfilesForStart
 		lifecycleScope.launch(Dispatchers.IO) {
-			runCatching { ProfileRanking.applyAutoBest() }
 			Settings.rebuildServiceMode()
 			if (Settings.serviceMode == ServiceMode.VPN) {
 				if (prepare()) {
@@ -379,6 +384,8 @@ class MainActivity :
 				}
 			}
 			val intent = Intent(Application.application, Settings.serviceClass())
+				.putExtra(BoxService.EXTRA_KEEP_SELECTED_PROFILE, keepSelectedProfile)
+				.putExtra(BoxService.EXTRA_CHECK_PROFILES, checkProfiles)
 			withContext(Dispatchers.Main) {
 				ContextCompat.startForegroundService(this@MainActivity, intent)
 			}
@@ -404,6 +411,11 @@ class MainActivity :
 	@OptIn(ExperimentalMaterial3Api::class)
 	@Composable
 	fun App() {
+		val dashboardViewModel: DashboardViewModel = viewModel()
+		if (!::dashboardViewModel.isInitialized) {
+			this.dashboardViewModel = dashboardViewModel
+		}
+		val dashboardUiState by dashboardViewModel.uiState.collectAsState()
 		val navController = rememberNavController()
 		val navBackStackEntry by navController.currentBackStackEntryAsState()
 		val currentDestination = navBackStackEntry?.destination
@@ -548,6 +560,23 @@ class MainActivity :
 				alertType = alertType,
 				message = message,
 				onDismiss = { currentAlert = null },
+			)
+		}
+		if (dashboardUiState.pendingProfileSwitchId != null) {
+			AlertDialog(
+				onDismissRequest = dashboardViewModel::dismissProfileSwitch,
+				title = { Text(stringResource(R.string.confirm_profile_switch_title)) },
+				text = { Text(stringResource(R.string.confirm_profile_switch_message)) },
+				confirmButton = {
+					TextButton(onClick = dashboardViewModel::confirmProfileSwitch) {
+						Text(stringResource(android.R.string.yes))
+					}
+				},
+				dismissButton = {
+					TextButton(onClick = dashboardViewModel::dismissProfileSwitch) {
+						Text(stringResource(android.R.string.no))
+					}
+				},
 			)
 		}
 
@@ -812,12 +841,6 @@ class MainActivity :
 		val remoteStartedAt by RemoteControlManager.startedAt.collectAsState()
 		val isRemote = remoteServer != null
 
-		// Initialize the dashboard view model and store reference
-		val dashboardViewModel: DashboardViewModel = viewModel()
-		if (!::dashboardViewModel.isInitialized) {
-			this.dashboardViewModel = dashboardViewModel
-		}
-		val dashboardUiState by dashboardViewModel.uiState.collectAsState()
 		val serverRating by ServerRatingManager.state.collectAsState()
 		val profileCheckBusy by CheckServiceRunner.busy.collectAsState()
 
@@ -1031,7 +1054,7 @@ class MainActivity :
 					}
 
 					is UiEvent.RequestStartService -> {
-						startService()
+						startService(event.keepSelectedProfile)
 					}
 
 					is UiEvent.EditProfile -> {
@@ -1065,7 +1088,9 @@ class MainActivity :
 				val serviceRunning =
 					currentServiceStatus == Status.Started || currentServiceStatus == Status.Starting
 					val showStatusBar = isRemote || (!(serverRating.running || profileCheckBusy) && (serviceRunning || currentServiceStatus == Status.Stopping))
-					val showStartFab = !isRemote && !serviceRunning && !serverRating.running && !profileCheckBusy && dashboardUiState.selectedProfileId != -1L
+					val isSettingsScreen = currentRoute == Screen.Settings.route
+					val showStartFab = !isRemote && currentServiceStatus == Status.Stopped &&
+						!serverRating.running && !profileCheckBusy && dashboardUiState.selectedProfileId != -1L && !isSubScreen && !isSettingsScreen
 					val bottomOverlayPadding = paddingValues.calculateBottomPadding()
 
 					NavHost(
@@ -1104,7 +1129,7 @@ class MainActivity :
 							)
 						} else {
 					ServiceStatusBar(
-						visible = showStatusBar && !isSubScreen,
+						visible = showStatusBar && !isSubScreen && !isSettingsScreen,
 						serviceStatus = currentServiceStatus,
 						startTime = dashboardUiState.serviceStartTime,
 						groupsCount = dashboardUiState.groupsCount,
@@ -1238,27 +1263,25 @@ class MainActivity :
 						}
 					}
 				} else {
-					// Start FAB (shown when service is stopped and a profile is selected)
 					androidx.compose.animation.AnimatedVisibility(
-							visible = !isRemote &&
-								currentServiceStatus == Status.Stopped &&
-								dashboardUiState.selectedProfileId != -1L &&
-								!isSubScreen,
+						visible = showStartFab,
 						enter = scaleIn(),
 						exit = scaleOut(),
 						modifier = Modifier
-							.align(Alignment.BottomEnd)
-								.padding(bottom = bottomOverlayPadding)
-							.padding(16.dp),
+							.align(Alignment.BottomCenter)
+							.padding(bottom = bottomOverlayPadding + 12.dp),
 					) {
 						FloatingActionButton(
 							onClick = { startService() },
+							shape = RoundedCornerShape(24.dp),
 							containerColor = MaterialTheme.colorScheme.primaryContainer,
 							contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+							modifier = Modifier.size(80.dp),
 						) {
 							Icon(
 								imageVector = Icons.Default.PlayArrow,
 								contentDescription = stringResource(R.string.action_start),
+								modifier = Modifier.size(36.dp),
 							)
 						}
 					}

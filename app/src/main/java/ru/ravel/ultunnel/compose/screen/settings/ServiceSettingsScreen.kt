@@ -90,10 +90,6 @@ fun ServiceSettingsScreen(
         )
     }
 
-    var autoRecovery by remember { mutableStateOf(Settings.autoRecoveryEnabled) }
-    var autoBestServer by remember { mutableStateOf(Settings.autoBestServer) }
-    var connectOnLaunch by remember { mutableStateOf(Settings.connectOnLaunch) }
-    var eventNotifications by remember { mutableStateOf(Settings.eventNotifications) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var isBatteryOptimizationIgnored by remember { mutableStateOf(false) }
@@ -133,52 +129,6 @@ fun ServiceSettingsScreen(
                 bottom = scaffoldPadding.calculateBottomPadding() + 8.dp,
             ),
     ) {
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.auto_recovery_title)) },
-            supportingContent = { Text(stringResource(R.string.auto_recovery_description)) },
-            trailingContent = {
-                Switch(checked = autoRecovery, onCheckedChange = { checked ->
-                    autoRecovery = checked
-                    scope.launch(Dispatchers.IO) {
-                        Settings.autoRecoveryEnabled = checked
-                        Settings.dataStore.flush()
-                        withContext(Dispatchers.Main) {
-                            notifyApplyChange(UiEvent.ApplyServiceChange.Mode.Reload)
-                        }
-                    }
-                })
-            },
-        )
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.auto_best_server_title)) },
-            supportingContent = { Text(stringResource(R.string.auto_best_server_description)) },
-            trailingContent = {
-                Switch(checked = autoBestServer, onCheckedChange = { checked ->
-                    autoBestServer = checked
-                    scope.launch(Dispatchers.IO) { Settings.autoBestServer = checked }
-                })
-            },
-        )
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.connect_on_launch_title)) },
-            supportingContent = { Text(stringResource(R.string.connect_on_launch_description)) },
-            trailingContent = {
-                Switch(checked = connectOnLaunch, onCheckedChange = { checked ->
-                    connectOnLaunch = checked
-                    scope.launch(Dispatchers.IO) { Settings.connectOnLaunch = checked }
-                })
-            },
-        )
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.event_notifications_title)) },
-            supportingContent = { Text(stringResource(R.string.event_notifications_description)) },
-            trailingContent = {
-                Switch(checked = eventNotifications, onCheckedChange = { checked ->
-                    eventNotifications = checked
-                    scope.launch(Dispatchers.IO) { Settings.eventNotifications = checked }
-                })
-            },
-        )
         if (!isBatteryOptimizationIgnored && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             Card(
                 modifier =

@@ -142,7 +142,7 @@ object RoutingConfig {
 	}
 
 	/**
-	 * Ставит [rule] сразу после последнего sniff/hijack-dns (выше правил на прокси), убирая его
+	 * Ставит [rule] после sniff/hijack-dns и общего запрета IPv6, убирая его
 	 * прежнюю копию. [needSniff] — добавить sniff в начало, если его нет: без него домен
 	 * соединения из TUN неизвестен и domain_suffix не сработает.
 	 */
@@ -151,7 +151,10 @@ object RoutingConfig {
 		if (needSniff && rules.none { it.optString("action") == "sniff" }) {
 			rules.add(0, JSONObject().put("action", "sniff"))
 		}
-		val at = rules.indexOfLast { it.optString("action") in setOf("sniff", "hijack-dns") } + 1
+		val at = rules.indexOfLast {
+			val action = it.optString("action")
+			action in setOf("sniff", "hijack-dns") || (action == "reject" && it.length() == 2 && it.optInt("ip_version") == 6)
+		} + 1
 		rules.add(at, rule)
 	}
 

@@ -7,10 +7,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.util.Log
+import android.provider.Settings as AndroidSettings
+import android.text.format.DateUtils
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,26 +20,28 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Autorenew
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,7 +54,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,27 +71,30 @@ import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavController
-import ru.ravel.ultunnel.BuildConfig
-import ru.ravel.ultunnel.R
-import ru.ravel.ultunnel.compose.component.UpdateAvailableDialog
-import ru.ravel.ultunnel.compose.topbar.OverrideTopBar
-import ru.ravel.ultunnel.database.Settings
-import ru.ravel.ultunnel.update.UpdateState
-import ru.ravel.ultunnel.utils.HookStatusClient
-//import io.nekohasekai.sfa.vendor.Vendor
-import ru.ravel.ultunnel.xposed.XposedActivation
+import io.nekohasekai.libbox.Libbox
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
 import ru.ravel.ultunnel.Application
+import ru.ravel.ultunnel.BuildConfig
+import ru.ravel.ultunnel.R
+import ru.ravel.ultunnel.bg.SubscriptionRefreshWorker
+import ru.ravel.ultunnel.compose.base.UiEvent
+import ru.ravel.ultunnel.compose.base.rememberApplyServiceChangeNotifier
+import ru.ravel.ultunnel.compose.topbar.LocalScaffoldPadding
+import ru.ravel.ultunnel.compose.topbar.OverrideTopBar
+import ru.ravel.ultunnel.constant.Status
+import ru.ravel.ultunnel.database.Settings
+import ru.ravel.ultunnel.update.UltunnelUpdater
 import java.util.Locale
-import android.provider.Settings as AndroidSettings
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppSettingsScreen(navController: NavController) {
+fun AppSettingsScreen(
+    navController: NavController,
+    serviceStatus: Status = Status.Stopped,
+) {
     OverrideTopBar {
         TopAppBar(
             title = { Text(stringResource(R.string.title_app_settings)) },
@@ -105,28 +111,20 @@ fun AppSettingsScreen(navController: NavController) {
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val hasUpdate by UpdateState.hasUpdate
-    val updateInfo by UpdateState.updateInfo
-    val isChecking by UpdateState.isChecking
-    var showTrackDialog by remember { mutableStateOf(false) }
-    var currentTrack by remember { mutableStateOf(Settings.updateTrack) }
-    var checkUpdateEnabled by remember { mutableStateOf(Settings.checkUpdateEnabled) }
-    var showErrorDialog by remember { mutableStateOf<Int?>(null) }
+    val notifyApplyChange = rememberApplyServiceChangeNotifier(serviceStatus)
+    val appUpdate by UltunnelUpdater.state.collectAsState()
 
-    var silentInstallEnabled by remember { mutableStateOf(Settings.silentInstallEnabled) }
-    var silentInstallMethod by remember { mutableStateOf(Settings.silentInstallMethod) }
-    val systemHookStatus by HookStatusClient.status.collectAsState()
-    val xposedActivated = systemHookStatus?.active == true || XposedActivation.isActivated(context)
-    var isMethodAvailable by remember { mutableStateOf(true) }
-    var autoUpdateEnabled by remember { mutableStateOf(Settings.autoUpdateEnabled) }
-    var showInstallMethodMenu by remember { mutableStateOf(false) }
-    var isVerifyingMethod by remember { mutableStateOf(false) }
-    var silentInstallError by remember { mutableStateOf<String?>(null) }
+    var connectOnLaunch by remember { mutableStateOf(Settings.connectOnLaunch) }
+    var autoRecovery by remember { mutableStateOf(Settings.autoRecoveryEnabled) }
+    var autoBestServer by remember { mutableStateOf(Settings.autoBestServer) }
+    var eventNotifications by remember { mutableStateOf(Settings.eventNotifications) }
 
-    var showDownloadDialog by remember { mutableStateOf(false) }
-    var downloadJob by remember { mutableStateOf<Job?>(null) }
-    var downloadError by remember { mutableStateOf<String?>(null) }
-    var showUpdateAvailableDialog by remember { mutableStateOf(false) }
+    var subscriptionAutoUpdate by remember { mutableStateOf(Settings.subscriptionAutoUpdate) }
+    var subscriptionHours by remember { mutableStateOf(Settings.subscriptionUpdateHours) }
+    var subscriptionUpdatedAt by remember { mutableStateOf(Settings.subscriptionUpdatedAt) }
+    var showIntervalMenu by remember { mutableStateOf(false) }
+
+    var appAutoUpdate by remember { mutableStateOf(Settings.appAutoUpdate) }
 
     var notificationEnabled by remember { mutableStateOf(true) }
     var dynamicNotification by remember { mutableStateOf(Settings.dynamicNotification) }
@@ -138,14 +136,10 @@ fun AppSettingsScreen(navController: NavController) {
         val appLocales = AppCompatDelegate.getApplicationLocales()
         mutableStateOf(if (appLocales.isEmpty) "" else appLocales.toLanguageTags())
     }
+    val coreVersion = remember { runCatching { Libbox.version() }.getOrDefault("—") }
 
-    LaunchedEffect(Unit) {
-        HookStatusClient.refresh()
-    }
-
-    // Re-check states when returning from background (e.g., after granting permission)
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        HookStatusClient.refresh()
+        subscriptionUpdatedAt = Settings.subscriptionUpdatedAt
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Application.notification.createNotificationChannel(
                 NotificationChannel(
@@ -156,119 +150,7 @@ fun AppSettingsScreen(navController: NavController) {
             )
             val channel = Application.notification.getNotificationChannel("service")
             notificationEnabled = channel?.importance != NotificationManager.IMPORTANCE_NONE
-        } else {
-//            notificationEnabled = Application.notification.areNotificationsEnabled()
         }
-//        if (silentInstallEnabled) {
-//            scope.launch {
-//                val success = withContext(Dispatchers.IO) {
-//                    Vendor.verifySilentInstallMethod(silentInstallMethod)
-//                }
-//                isMethodAvailable = success
-//                silentInstallError = if (success) {
-//                    null
-//                } else {
-//                    when (silentInstallMethod) {
-//                        "PACKAGE_INSTALLER" -> context.getString(R.string.package_installer_not_available)
-//                        "SHIZUKU" -> context.getString(R.string.shizuku_not_available)
-//                        else -> context.getString(R.string.silent_install_verify_failed, silentInstallMethod)
-//                    }
-//                }
-//            }
-//        }
-    }
-
-    if (showTrackDialog) {
-        UpdateTrackDialog(
-            currentTrack = currentTrack,
-            onTrackSelected = { track ->
-                currentTrack = track
-                UpdateState.clear()
-                scope.launch(Dispatchers.IO) {
-                    Settings.updateTrack = track
-                }
-                showTrackDialog = false
-            },
-            onDismiss = { showTrackDialog = false },
-        )
-    }
-
-    showErrorDialog?.let { messageRes ->
-        AlertDialog(
-            onDismissRequest = { showErrorDialog = null },
-            title = { Text(stringResource(R.string.check_update)) },
-            text = { Text(stringResource(messageRes)) },
-            confirmButton = {
-                TextButton(onClick = { showErrorDialog = null }) {
-                    Text(stringResource(R.string.ok))
-                }
-            },
-        )
-    }
-
-    if (showDownloadDialog) {
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text(stringResource(R.string.update)) },
-            text = {
-                Column {
-                    if (downloadError != null) {
-                        Text(
-                            downloadError!!,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(stringResource(R.string.downloading))
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        downloadJob?.cancel()
-                        downloadJob = null
-                        showDownloadDialog = false
-                        downloadError = null
-                    },
-                ) {
-                    Text(stringResource(if (downloadError != null) R.string.ok else android.R.string.cancel))
-                }
-            },
-        )
-    }
-
-    if (showInstallMethodMenu) {
-        InstallMethodDialog(
-            currentMethod = silentInstallMethod,
-            onMethodSelected = { method ->
-                showInstallMethodMenu = false
-                if (silentInstallMethod == method) return@InstallMethodDialog
-                silentInstallMethod = method
-                Settings.silentInstallMethod = method
-                isVerifyingMethod = true
-                scope.launch {
-//                    val success = withContext(Dispatchers.IO) {
-//                        Vendor.verifySilentInstallMethod(method)
-//                    }
-//                    isVerifyingMethod = false
-//                    isMethodAvailable = success
-//                    silentInstallError = if (success) {
-//                        null
-//                    } else {
-//                        when (method) {
-//                            "PACKAGE_INSTALLER" -> context.getString(R.string.package_installer_not_available)
-//                            "SHIZUKU" -> context.getString(R.string.shizuku_not_available)
-//                            else -> context.getString(R.string.silent_install_verify_failed, method)
-//                        }
-//                    }
-                }
-            },
-            onDismiss = { showInstallMethodMenu = false },
-        )
     }
 
     if (showDisableNotificationDialog) {
@@ -316,28 +198,6 @@ fun AppSettingsScreen(navController: NavController) {
         )
     }
 
-    if (showUpdateAvailableDialog && updateInfo != null) {
-        UpdateAvailableDialog(
-            updateInfo = updateInfo!!,
-            onDismiss = { showUpdateAvailableDialog = false },
-            onUpdate = {
-                showDownloadDialog = true
-                downloadError = null
-                downloadJob = scope.launch {
-                    try {
-//                        withContext(Dispatchers.IO) {
-//                            Vendor.downloadAndInstall(context, updateInfo!!.downloadUrl)
-//                        }
-                        showDownloadDialog = false
-                    } catch (e: Exception) {
-                        Log.e("AppSettingsScreen", "Error downloading update", e)
-                        downloadError = e.message
-                    }
-                }
-            },
-        )
-    }
-
     if (showLanguageDialog) {
         LanguageDialog(
             currentTag = currentLocaleTag,
@@ -356,276 +216,348 @@ fun AppSettingsScreen(navController: NavController) {
         )
     }
 
+    val scaffoldPadding = LocalScaffoldPadding.current
+
     Column(
         modifier =
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
             .verticalScroll(rememberScrollState())
-            .padding(vertical = 8.dp),
+            .padding(
+                top = scaffoldPadding.calculateTopPadding() + 8.dp,
+                bottom = scaffoldPadding.calculateBottomPadding() + 16.dp,
+            ),
     ) {
-        // Info Card
-        Card(
-            modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            colors =
-            CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            ),
-        ) {
-            Column {
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            stringResource(R.string.app_version_title),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    },
-                    supportingContent = {
-                        Text(
-                            BuildConfig.VERSION_NAME,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Outlined.Info,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    trailingContent = {
-                        if (hasUpdate) {
-                            Badge(containerColor = MaterialTheme.colorScheme.primary) { Text("New") }
-                        }
-                    },
-                    modifier =
-                    Modifier
-                        .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)),
-                    colors =
-                    ListItemDefaults.colors(
-                        containerColor = Color.Transparent,
-                    ),
-                )
-
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            stringResource(R.string.language),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    },
-                    supportingContent = {
-                        val displayName = if (currentLocaleTag.isEmpty()) {
-                            stringResource(R.string.system_default)
-                        } else {
-                            val locale = Locale.forLanguageTag(currentLocaleTag)
-                            locale.getDisplayName(locale).replaceFirstChar { it.uppercase(locale) }
-                        }
-                        Text(displayName, style = MaterialTheme.typography.bodyMedium)
-                    },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Outlined.Language,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    modifier =
-                    Modifier
-                        .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
-                        .clickable { showLanguageDialog = true },
-                    colors =
-                    ListItemDefaults.colors(
-                        containerColor = Color.Transparent,
-                    ),
-                )
-            }
+        // Launch Section
+        SectionHeader(stringResource(R.string.app_section_launch))
+        SettingsCard {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.connect_on_launch_title)) },
+                leadingContent = {
+                    Icon(
+                        imageVector = Icons.Outlined.PowerSettingsNew,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                trailingContent = {
+                    Switch(
+                        checked = connectOnLaunch,
+                        onCheckedChange = { checked ->
+                            connectOnLaunch = checked
+                            scope.launch(Dispatchers.IO) { Settings.connectOnLaunch = checked }
+                        },
+                    )
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
         }
+        SettingCaption(stringResource(R.string.connect_on_launch_description))
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = stringResource(R.string.notification_settings),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
-        )
-
-        Card(
-            modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            colors =
-            CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            ),
-        ) {
-            Column {
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            stringResource(R.string.enable_notification),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Outlined.Notifications,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    trailingContent = {
-                        Switch(
-                            checked = notificationEnabled,
-                            onCheckedChange = null,
-                        )
-                    },
-                    modifier =
-                    Modifier
-                        .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-                        .clickable { showDisableNotificationDialog = true },
-                    colors =
-                    ListItemDefaults.colors(
-                        containerColor = Color.Transparent,
-                    ),
-                )
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            stringResource(R.string.dynamic_notification),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Outlined.Speed,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    trailingContent = {
-                        Switch(
-                            checked = dynamicNotification,
-                            onCheckedChange = { checked ->
-                                dynamicNotification = checked
-                                scope.launch(Dispatchers.IO) {
-                                    Settings.dynamicNotification = checked
+        // Connection Section
+        SectionHeader(stringResource(R.string.app_section_connection))
+        SettingsCard {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.auto_recovery_title)) },
+                leadingContent = {
+                    Icon(
+                        imageVector = Icons.Outlined.Autorenew,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                trailingContent = {
+                    Switch(
+                        checked = autoRecovery,
+                        onCheckedChange = { checked ->
+                            autoRecovery = checked
+                            scope.launch(Dispatchers.IO) {
+                                Settings.autoRecoveryEnabled = checked
+                                Settings.dataStore.flush()
+                                withContext(Dispatchers.Main) {
+                                    notifyApplyChange(UiEvent.ApplyServiceChange.Mode.Reload)
                                 }
-                            },
-                        )
-                    },
-                    modifier =
-                    Modifier
-                        .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)),
-                    colors =
-                    ListItemDefaults.colors(
-                        containerColor = Color.Transparent,
-                    ),
-                )
+                            }
+                        },
+                    )
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+        }
+        SettingCaption(stringResource(R.string.auto_recovery_description))
+
+        SettingsCard {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.auto_best_server_title)) },
+                leadingContent = {
+                    Icon(
+                        imageVector = Icons.Outlined.StarOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                trailingContent = {
+                    Switch(
+                        checked = autoBestServer,
+                        onCheckedChange = { checked ->
+                            autoBestServer = checked
+                            scope.launch(Dispatchers.IO) { Settings.autoBestServer = checked }
+                        },
+                    )
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+        }
+        SettingCaption(stringResource(R.string.auto_best_server_description))
+
+        SettingsCard {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.event_notifications_title)) },
+                leadingContent = {
+                    Icon(
+                        imageVector = Icons.Outlined.Notifications,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                trailingContent = {
+                    Switch(
+                        checked = eventNotifications,
+                        onCheckedChange = { checked ->
+                            eventNotifications = checked
+                            scope.launch(Dispatchers.IO) { Settings.eventNotifications = checked }
+                        },
+                    )
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+        }
+        SettingCaption(stringResource(R.string.event_notifications_description))
+
+        // Subscription Section
+        SectionHeader(stringResource(R.string.app_section_subscription))
+        SettingsCard {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.subscription_auto_update_title)) },
+                leadingContent = {
+                    Icon(
+                        imageVector = Icons.Outlined.Sync,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                trailingContent = {
+                    Switch(
+                        checked = subscriptionAutoUpdate,
+                        onCheckedChange = { checked ->
+                            subscriptionAutoUpdate = checked
+                            scope.launch(Dispatchers.IO) {
+                                Settings.subscriptionAutoUpdate = checked
+                                SubscriptionRefreshWorker.schedule(context)
+                            }
+                        },
+                    )
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+
+            if (subscriptionAutoUpdate) {
+                Box {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.subscription_interval_title)) },
+                        leadingContent = {
+                            Icon(
+                                imageVector = Icons.Outlined.Schedule,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        },
+                        trailingContent = {
+                            Text(stringResource(R.string.subscription_interval_hours, subscriptionHours))
+                        },
+                        modifier = Modifier.clickable { showIntervalMenu = true },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                    DropdownMenu(
+                        expanded = showIntervalMenu,
+                        onDismissRequest = { showIntervalMenu = false },
+                    ) {
+                        SubscriptionRefreshWorker.INTERVAL_HOURS.forEach { hours ->
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.subscription_interval_hours, hours)) },
+                                onClick = {
+                                    showIntervalMenu = false
+                                    subscriptionHours = hours
+                                    scope.launch(Dispatchers.IO) {
+                                        Settings.subscriptionUpdateHours = hours
+                                        SubscriptionRefreshWorker.schedule(context)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
             }
+        }
+        SettingCaption(
+            if (subscriptionUpdatedAt > 0) {
+                stringResource(
+                    R.string.subscription_updated_at,
+                    DateUtils.getRelativeTimeSpanString(subscriptionUpdatedAt).toString(),
+                )
+            } else {
+                stringResource(R.string.subscription_auto_update_description)
+            },
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Service Notifications Section
+        SectionHeader(stringResource(R.string.notification_settings))
+        SettingsCard {
+            ListItem(
+                headlineContent = {
+                    Text(
+                        stringResource(R.string.enable_notification),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                },
+                leadingContent = {
+                    Icon(
+                        imageVector = Icons.Outlined.Notifications,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                trailingContent = {
+                    Switch(
+                        checked = notificationEnabled,
+                        onCheckedChange = null,
+                    )
+                },
+                modifier =
+                Modifier
+                    .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+                    .clickable { showDisableNotificationDialog = true },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+            ListItem(
+                headlineContent = {
+                    Text(
+                        stringResource(R.string.dynamic_notification),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                },
+                leadingContent = {
+                    Icon(
+                        imageVector = Icons.Outlined.Speed,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                trailingContent = {
+                    Switch(
+                        checked = dynamicNotification,
+                        onCheckedChange = { checked ->
+                            dynamicNotification = checked
+                            scope.launch(Dispatchers.IO) {
+                                Settings.dynamicNotification = checked
+                            }
+                        },
+                    )
+                },
+                modifier = Modifier.clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)),
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
         }
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        Text(
-            text = stringResource(R.string.update_settings),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
-        )
+        // About & Updates Section
+        SectionHeader(stringResource(R.string.app_section_about))
+        SettingsCard {
+            ListItem(
+                headlineContent = {
+                    Text(
+                        stringResource(R.string.app_version_title),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                },
+                supportingContent = {
+                    Text(
+                        BuildConfig.VERSION_NAME,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                },
+                leadingContent = {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                trailingContent = {
+                    if (appUpdate.available != null) {
+                        Badge(containerColor = MaterialTheme.colorScheme.primary) { Text("New") }
+                    }
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
 
-        Card(
-            modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            colors =
-            CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            ),
-        ) {
-            Column {
-//                val updateItemCount =
-//                    run {
-//                        var count = 0
-//                        if (Vendor.supportsTrackSelection()) {
-//                            count += 1
-//                        }
-//                        count += 1
-//                        if (Vendor.supportsSilentInstall()) {
-//                            count += 1
-//                            if (silentInstallEnabled) {
-//                                count += 1
-//                                if (silentInstallMethod == "SHIZUKU" && !isMethodAvailable) {
-//                                    count += 1
-//                                }
-//                                if (silentInstallMethod == "PACKAGE_INSTALLER" && !isMethodAvailable) {
-//                                    count += 1
-//                                }
-//                            }
-//                        }
-//                        if (Vendor.supportsAutoUpdate()) {
-//                            count += 1
-//                        }
-//                        count
-//                    }
+            ListItem(
+                headlineContent = {
+                    Text(
+                        stringResource(R.string.core_version_title),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                },
+                supportingContent = {
+                    Text(
+                        coreVersion,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                },
+                leadingContent = {
+                    Icon(
+                        imageVector = Icons.Outlined.Memory,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
 
-//                var updateItemIndex = 0
-//                fun updateItemModifier(): Modifier {
-//                    val index = updateItemIndex++
-//                    return when {
-//                        updateItemCount == 1 -> Modifier.clip(RoundedCornerShape(12.dp))
-//                        index == 0 -> Modifier.clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-//                        index == updateItemCount - 1 ->
-//                            Modifier.clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
-//                        else -> Modifier
-//                    }
-//                }
-//
-//                if (Vendor.supportsTrackSelection()) {
-//                    ListItem(
-//                        headlineContent = {
-//                            Text(
-//                                stringResource(R.string.update_track),
-//                                style = MaterialTheme.typography.bodyLarge,
-//                            )
-//                        },
-//                        supportingContent = {
-//                            val trackName = when (UpdateTrack.fromString(currentTrack)) {
-//                                UpdateTrack.STABLE -> stringResource(R.string.update_track_stable)
-//                                UpdateTrack.BETA -> stringResource(R.string.update_track_beta)
-//                            }
-//                            Text(trackName, style = MaterialTheme.typography.bodyMedium)
-//                        },
-//                        leadingContent = {
-//                            Icon(
-//                                imageVector = Icons.Outlined.NewReleases,
-//                                contentDescription = null,
-//                                tint = MaterialTheme.colorScheme.primary,
-//                            )
-//                        },
-//                        modifier =
-//                        updateItemModifier()
-//                            .clickable { showTrackDialog = true },
-//                        colors =
-//                        ListItemDefaults.colors(
-//                            containerColor = Color.Transparent,
-//                        ),
-//                    )
-//                }
+            ListItem(
+                headlineContent = {
+                    Text(
+                        stringResource(R.string.language),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                },
+                supportingContent = {
+                    val displayName = if (currentLocaleTag.isEmpty()) {
+                        stringResource(R.string.system_default)
+                    } else {
+                        val locale = Locale.forLanguageTag(currentLocaleTag)
+                        locale.getDisplayName(locale).replaceFirstChar { it.uppercase(locale) }
+                    }
+                    Text(displayName, style = MaterialTheme.typography.bodyMedium)
+                },
+                leadingContent = {
+                    Icon(
+                        imageVector = Icons.Outlined.Language,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                modifier = Modifier.clickable { showLanguageDialog = true },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
 
+            if (UltunnelUpdater.supported) {
                 ListItem(
-                    headlineContent = {
-                        Text(
-                            stringResource(R.string.check_update_automatic),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    },
+                    headlineContent = { Text(stringResource(R.string.app_update_auto_title)) },
                     leadingContent = {
                         Icon(
                             imageVector = Icons.Outlined.Autorenew,
@@ -635,409 +567,86 @@ fun AppSettingsScreen(navController: NavController) {
                     },
                     trailingContent = {
                         Switch(
-                            checked = checkUpdateEnabled,
+                            checked = appAutoUpdate,
                             onCheckedChange = { checked ->
-                                checkUpdateEnabled = checked
-                                scope.launch(Dispatchers.IO) {
-                                    Settings.checkUpdateEnabled = checked
-                                }
+                                appAutoUpdate = checked
+                                scope.launch(Dispatchers.IO) { Settings.appAutoUpdate = checked }
                             },
                         )
                     },
-//                    modifier = updateItemModifier(),
-                    colors =
-                    ListItemDefaults.colors(
-                        containerColor = Color.Transparent,
-                    ),
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
-
-//                if (Vendor.supportsSilentInstall()) {
-//                    ListItem(
-//                        headlineContent = {
-//                            Text(
-//                                stringResource(R.string.silent_install),
-//                                style = MaterialTheme.typography.bodyLarge,
-//                            )
-//                        },
-//                        supportingContent = {
-//                            Text(
-//                                silentInstallError ?: stringResource(R.string.silent_install_description),
-//                                style = MaterialTheme.typography.bodySmall,
-//                                color = if (silentInstallError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-//                            )
-//                        },
-//                        leadingContent = {
-//                            Icon(
-//                                imageVector = Icons.Outlined.AdminPanelSettings,
-//                                contentDescription = null,
-//                                tint = MaterialTheme.colorScheme.primary,
-//                            )
-//                        },
-//                        trailingContent = {
-//                            if (isVerifyingMethod) {
-//                                CircularProgressIndicator(
-//                                    modifier = Modifier.size(24.dp),
-//                                    strokeWidth = 2.dp,
-//                                )
-//                            } else {
-//                                Switch(
-//                                    checked = silentInstallEnabled,
-//                                    onCheckedChange = { checked ->
-//                                        silentInstallEnabled = checked
-//                                        Settings.silentInstallEnabled = checked
-//                                        if (checked) {
-//                                            isVerifyingMethod = true
-//                                            scope.launch {
-//                                                val success = withContext(Dispatchers.IO) {
-//                                                    Vendor.verifySilentInstallMethod(silentInstallMethod)
-//                                                }
-//                                                isVerifyingMethod = false
-//                                                isMethodAvailable = success
-//                                                silentInstallError = if (success) {
-//                                                    null
-//                                                } else {
-//                                                    when (silentInstallMethod) {
-//                                                        "PACKAGE_INSTALLER" -> context.getString(R.string.package_installer_not_available)
-//                                                        "SHIZUKU" -> context.getString(R.string.shizuku_not_available)
-//                                                        else -> context.getString(R.string.silent_install_verify_failed, silentInstallMethod)
-//                                                    }
-//                                                }
-//                                            }
-//                                        } else {
-//                                            silentInstallError = null
-//                                        }
-//                                    },
-//                                )
-//                            }
-//                        },
-//                        modifier = updateItemModifier(),
-//                        colors =
-//                        ListItemDefaults.colors(
-//                            containerColor = Color.Transparent,
-//                        ),
-//                    )
-//
-//                    if (silentInstallEnabled) {
-//                        ListItem(
-//                            headlineContent = {
-//                                Text(
-//                                    stringResource(R.string.silent_install_method),
-//                                    style = MaterialTheme.typography.bodyLarge,
-//                                )
-//                            },
-//                            supportingContent = {
-//                                Text(
-//                                    if (xposedActivated) {
-//                                        stringResource(R.string.install_method_root)
-//                                    } else {
-//                                        when (silentInstallMethod) {
-//                                            "PACKAGE_INSTALLER" -> stringResource(R.string.install_method_package_installer)
-//                                            "SHIZUKU" -> stringResource(R.string.install_method_shizuku)
-//                                            "ROOT" -> stringResource(R.string.install_method_root)
-//                                            else -> silentInstallMethod
-//                                        }
-//                                    },
-//                                    style = MaterialTheme.typography.bodyMedium,
-//                                )
-//                            },
-//                            leadingContent = {
-//                                Icon(
-//                                    imageVector = Icons.Outlined.Settings,
-//                                    contentDescription = null,
-//                                    tint = MaterialTheme.colorScheme.primary,
-//                                )
-//                            },
-//                            modifier =
-//                            updateItemModifier()
-//                                .let { if (!xposedActivated) it.clickable { showInstallMethodMenu = true } else it },
-//                            colors =
-//                            ListItemDefaults.colors(
-//                                containerColor = Color.Transparent,
-//                            ),
-//                        )
-//
-//                        if (silentInstallMethod == "SHIZUKU" && !isMethodAvailable) {
-//                            ListItem(
-//                                headlineContent = {
-//                                    Text(
-//                                        stringResource(R.string.get_shizuku),
-//                                        style = MaterialTheme.typography.bodyLarge,
-//                                    )
-//                                },
-//                                supportingContent = {
-//                                    Text(
-//                                        stringResource(R.string.shizuku_description),
-//                                        style = MaterialTheme.typography.bodySmall,
-//                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-//                                    )
-//                                },
-//                                leadingContent = {
-//                                    Icon(
-//                                        imageVector = Icons.Outlined.Download,
-//                                        contentDescription = null,
-//                                        tint = MaterialTheme.colorScheme.primary,
-//                                    )
-//                                },
-//                                modifier =
-//                                updateItemModifier()
-//                                    .clickable {
-//                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/"))
-//                                        context.startActivity(intent)
-//                                    },
-//                                colors =
-//                                ListItemDefaults.colors(
-//                                    containerColor = Color.Transparent,
-//                                ),
-//                            )
-//                        }
-//
-//                        if (silentInstallMethod == "PACKAGE_INSTALLER" && !isMethodAvailable) {
-//                            ListItem(
-//                                headlineContent = {
-//                                    Text(
-//                                        stringResource(R.string.grant_install_permission),
-//                                        style = MaterialTheme.typography.bodyLarge,
-//                                    )
-//                                },
-//                                supportingContent = {
-//                                    Text(
-//                                        stringResource(R.string.grant_install_permission_description),
-//                                        style = MaterialTheme.typography.bodySmall,
-//                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-//                                    )
-//                                },
-//                                leadingContent = {
-//                                    Icon(
-//                                        imageVector = Icons.Outlined.Settings,
-//                                        contentDescription = null,
-//                                        tint = MaterialTheme.colorScheme.primary,
-//                                    )
-//                                },
-//                                modifier =
-//                                updateItemModifier()
-//                                    .clickable {
-//                                        val intent = Intent(
-//                                            AndroidSettings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-//                                            Uri.parse("package:${context.packageName}"),
-//                                        )
-//                                        context.startActivity(intent)
-//                                    },
-//                                colors =
-//                                ListItemDefaults.colors(
-//                                    containerColor = Color.Transparent,
-//                                ),
-//                            )
-//                        }
-//                    }
-//                }
-
-//                if (Vendor.supportsAutoUpdate()) {
-//                    ListItem(
-//                        headlineContent = {
-//                            Text(
-//                                stringResource(R.string.auto_update),
-//                                style = MaterialTheme.typography.bodyLarge,
-//                            )
-//                        },
-//                        supportingContent = {
-//                            Text(
-//                                stringResource(R.string.auto_update_description),
-//                                style = MaterialTheme.typography.bodySmall,
-//                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-//                            )
-//                        },
-//                        leadingContent = {
-//                            Icon(
-//                                imageVector = Icons.Outlined.SystemUpdateAlt,
-//                                contentDescription = null,
-//                                tint = MaterialTheme.colorScheme.primary,
-//                            )
-//                        },
-//                        trailingContent = {
-//                            Switch(
-//                                checked = autoUpdateEnabled,
-//                                onCheckedChange = { checked ->
-//                                    autoUpdateEnabled = checked
-//                                    scope.launch(Dispatchers.IO) {
-//                                        Settings.autoUpdateEnabled = checked
-//                                        Vendor.scheduleAutoUpdate()
-//                                    }
-//                                },
-//                            )
-//                        },
-//                        modifier = updateItemModifier(),
-//                        colors =
-//                        ListItemDefaults.colors(
-//                            containerColor = Color.Transparent,
-//                        ),
-//                    )
-//                }
             }
-        }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Action Section
-        Text(
-            text = stringResource(R.string.action),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
-        )
-
-        Card(
-            modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            colors =
-            CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            ),
-        ) {
-            Column {
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            stringResource(R.string.check_update),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    trailingContent = {
-                        if (isChecking) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp),
-                                strokeWidth = 2.dp,
-                            )
-                        }
-                    },
-                    modifier =
-                    Modifier
-                        .clip(
-                            if (hasUpdate) {
-                                RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
-                            } else {
-                                RoundedCornerShape(12.dp)
-                            },
-                        )
-                        .clickable(enabled = !isChecking) {
-                            scope.launch {
-                                UpdateState.isChecking.value = true
-                                withContext(Dispatchers.IO) {
-//                                    try {
-//                                        val result = Vendor.checkUpdateAsync()
-//                                        UpdateState.setUpdate(result)
-//                                        if (result == null) {
-//                                            showErrorDialog = R.string.no_updates_available
-//                                        } else {
-//                                            showUpdateAvailableDialog = true
-//                                        }
-//                                    } catch (_: UpdateCheckException.TrackNotSupported) {
-//                                        UpdateState.setUpdate(null)
-//                                        showErrorDialog = R.string.update_track_not_supported
-//                                    } catch (_: Exception) {
-//                                        UpdateState.setUpdate(null)
-//                                    }
-                                }
-                                UpdateState.isChecking.value = false
-                            }
-                        },
-                    colors =
-                    ListItemDefaults.colors(
-                        containerColor = Color.Transparent,
-                    ),
-                )
-
-                if (hasUpdate && updateInfo != null) {
-                    ListItem(
-                        headlineContent = {
-                            Text(
-                                stringResource(R.string.update),
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                        },
-                        supportingContent = {
-                            Text(
-                                updateInfo!!.versionName,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        },
-                        leadingContent = {
-                            Icon(
-                                imageVector = Icons.Outlined.Download,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        },
-                        modifier =
-                        Modifier
-                            .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
-                            .clickable {
-                                showUpdateAvailableDialog = true
-                            },
-                        colors =
-                        ListItemDefaults.colors(
-                            containerColor = Color.Transparent,
-                        ),
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.app_update_title)) },
+                supportingContent = {
+                    Text(
+                        appUpdate.available?.let { stringResource(R.string.app_update_available_text, it.version) }
+                            ?: stringResource(R.string.app_update_current_version, UltunnelUpdater.currentVersion),
                     )
-                }
-            }
+                },
+                leadingContent = {
+                    Icon(
+                        imageVector = Icons.Outlined.SystemUpdate,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                trailingContent = {
+                    if (appUpdate.available != null) {
+                        Badge(containerColor = MaterialTheme.colorScheme.primary)
+                    }
+                },
+                modifier =
+                Modifier
+                    .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
+                    .clickable { navController.navigate("settings/app_update") },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+        }
+        if (UltunnelUpdater.supported) {
+            SettingCaption(stringResource(R.string.app_update_auto_description))
         }
     }
 }
 
 @Composable
-private fun UpdateTrackDialog(
-    currentTrack: String,
-    onTrackSelected: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val tracks = listOf(
-        "stable" to stringResource(R.string.update_track_stable),
-        "beta" to stringResource(R.string.update_track_beta),
+private fun SettingCaption(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 32.dp, vertical = 6.dp),
     )
+}
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.update_track)) },
-        text = {
-            Column {
-                tracks.forEach { (value, label) ->
-                    Row(
-                        modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onTrackSelected(value) }
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
-                            selected = currentTrack == value,
-                            onClick = { onTrackSelected(value) },
-                        )
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(android.R.string.cancel))
-            }
-        },
+@Composable
+private fun SectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
     )
+}
+
+@Composable
+private fun SettingsCard(content: @Composable () -> Unit) {
+    Card(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        colors =
+        CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ),
+    ) {
+        Column {
+            content()
+        }
+    }
 }
 
 @Composable
@@ -1136,54 +745,4 @@ private fun parseLocalesConfig(context: Context): List<Locale> {
     } catch (_: Exception) {
     }
     return locales
-}
-
-@Composable
-private fun InstallMethodDialog(
-    currentMethod: String,
-    onMethodSelected: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val methods = buildList {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            add("PACKAGE_INSTALLER" to stringResource(R.string.install_method_package_installer))
-        }
-        add("SHIZUKU" to stringResource(R.string.install_method_shizuku))
-        add("ROOT" to stringResource(R.string.install_method_root))
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.silent_install_method)) },
-        text = {
-            Column {
-                methods.forEach { (value, label) ->
-                    Row(
-                        modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onMethodSelected(value) }
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
-                            selected = currentMethod == value,
-                            onClick = { onMethodSelected(value) },
-                        )
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(android.R.string.cancel))
-            }
-        },
-    )
 }

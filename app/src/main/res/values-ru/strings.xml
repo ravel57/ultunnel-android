@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="auto_best_server_no_working_profile">Ни один профиль VPN не прошёл проверку HTTPS.</string>
+    <string name="confirm_profile_switch_title">Сменить профиль VPN?</string>
+    <string name="confirm_profile_switch_message">VPN переподключится с новым профилем.</string>
     <string name="auto_recovery_title">Автовосстановление соединения</string>
     <string name="auto_recovery_description">Получение новых данных подтверждает работу. При отсутствии обмена проверяется HTTPS и ищется замена. Зависшие соединения не мешают проверке. Wi-Fi и мобильные данные не включаются. Переключение прерывает соединения.</string>
     <string name="server_rating_title">Рейтинг серверов</string>
@@ -57,7 +60,7 @@
     <string name="connection_route_bypass_vpn">Пускать %s мимо VPN</string>
     <string name="connection_route_saved">Маршрутизация обновлена</string>
     <string name="auto_best_server_title">Подключаться к лучшему серверу</string>
-    <string name="auto_best_server_description">При подключении выбирается лучший сервер по последней проверке или рейтингу; при обрыве замена ищется в порядке рейтинга. Ручной выбор действует до следующего подключения.</string>
+    <string name="auto_best_server_description">Перед подключением профили проверяются по HTTPS в порядке рейтинга. Если ни один не отвечает, VPN остаётся выключенным. При обрыве дополнительно проверяется скорость загрузки нового профиля.</string>
     <string name="connect_on_launch_title">Подключаться при запуске</string>
     <string name="connect_on_launch_description">Включать VPN сразу после открытия приложения.</string>
     <string name="event_notifications_title">Уведомления о событиях</string>
@@ -93,4 +96,13 @@
     <string name="app_update_confirm_text">Нажмите, чтобы установить новую версию ULtunnel</string>
     <string name="app_updated_title">ULtunnel обновлён</string>
     <string name="app_updated_text">Установлена версия %s</string>
+    <string name="title_app_settings">Приложение</string>
+    <string name="app_version_title">Версия приложения</string>
+    <string name="core_version_title">Версия ядра</string>
+    <string name="language">Язык</string>
+    <string name="system_default">По умолчанию</string>
+    <string name="app_section_launch">Запуск</string>
+    <string name="app_section_connection">Подключение</string>
+    <string name="app_section_subscription">Подписка</string>
+    <string name="app_section_about">О приложении</string>
 </resources>

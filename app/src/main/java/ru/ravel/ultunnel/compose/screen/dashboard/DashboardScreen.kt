@@ -187,7 +187,7 @@ fun DashboardScreen(
 		)
 
 		val bottomPadding = when {
-			showStartFab -> 88.dp
+			showStartFab -> 112.dp
 			showStatusBar -> 74.dp
 			else -> 0.dp
 		}

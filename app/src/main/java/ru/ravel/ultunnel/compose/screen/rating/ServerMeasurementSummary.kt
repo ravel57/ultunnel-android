@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import ru.ravel.ultunnel.R
 import ru.ravel.ultunnel.utils.speedtest.MeasureState
 import ru.ravel.ultunnel.utils.speedtest.ServerMeasurement
+import ru.ravel.ultunnel.utils.speedtest.serverRatingOrder
 
 /**
  * Компактная строка с последним замером сервера для списков профилей:
@@ -95,6 +96,6 @@ private fun SpeedValue(icon: androidx.compose.ui.graphics.vector.ImageVector, mb
 /** Место в рейтинге (1 — лучший) для измеренных профилей, как на экране рейтинга. */
 fun ratingRanks(results: List<ServerMeasurement>): Map<Long, Int> =
 	results.filter { it.score != null && it.state == MeasureState.Done }
-		.sortedWith(compareByDescending<ServerMeasurement> { it.score }.thenBy { it.pingMs })
+		.sortedWith(serverRatingOrder)
 		.mapIndexed { index, item -> item.profileId to index + 1 }
 		.toMap()

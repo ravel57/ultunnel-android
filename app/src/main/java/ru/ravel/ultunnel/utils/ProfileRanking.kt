@@ -1,10 +1,7 @@
 package ru.ravel.ultunnel.utils
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import ru.ravel.ultunnel.database.Profile
-import ru.ravel.ultunnel.database.ProfileManager
 import ru.ravel.ultunnel.database.Settings
 
 /**
@@ -37,18 +34,4 @@ object ProfileRanking {
 	/** Лучший существующий профиль по рейтингу; null — рейтинга нет. */
 	fun best(profiles: List<Profile>, ranking: List<String> = names()): Profile? =
 		ranking.firstNotNullOfOrNull { n -> profiles.firstOrNull { it.name == n } }
-
-	/**
-	 * Если включён автовыбор — выбирает лучший по рейтингу профиль перед подключением.
-	 * @return true, если выбор изменился.
-	 */
-	suspend fun applyAutoBest(): Boolean {
-		if (!Settings.autoBestServer) return false
-		val best = best(ProfileManager.list()) ?: return false
-		if (best.id == Settings.selectedProfile) return false
-		Settings.selectedProfile = best.id
-		Settings.dataStore.flush()
-		withContext(Dispatchers.Main) { ProfileManager.notifySelectionChanged() }
-		return true
-	}
 }

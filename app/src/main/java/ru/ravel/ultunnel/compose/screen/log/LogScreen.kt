@@ -510,7 +510,7 @@ fun LogScreen(
             } else {
                 // Log list
                 val bottomPadding = when {
-                    showStartFab -> 88.dp
+                    showStartFab -> 112.dp
                     showStatusBar -> 74.dp
                     else -> 0.dp
                 }
@@ -859,7 +859,7 @@ fun LogScreen(
         val padFabVisible = isTablet && (showStartFab || showStatusBar)
         val fabBottomPadding = when {
             padFabVisible -> 20.dp + 64.dp + 16.dp
-            showStartFab -> 88.dp
+            showStartFab -> 112.dp
             showStatusBar -> 74.dp
             else -> 16.dp
         }

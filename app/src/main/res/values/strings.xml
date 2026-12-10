@@ -1,5 +1,8 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
+    <string name="auto_best_server_no_working_profile">No VPN profile passed the HTTPS check.</string>
+    <string name="confirm_profile_switch_title">Switch VPN profile?</string>
+    <string name="confirm_profile_switch_message">The VPN will reconnect using the new profile.</string>
     <!-- App -->
     <string name="app_name">ULtunnel</string>
     <string name="app_version_title">App version</string>
@@ -862,7 +865,7 @@
     <string name="connection_route_bypass_vpn">Route %s bypassing VPN</string>
     <string name="connection_route_saved">Routing updated</string>
     <string name="auto_best_server_title">Connect to the best server</string>
-    <string name="auto_best_server_description">On connect, picks the best server from the latest check or server rating; when the connection drops, tries the next ones in rating order. A manual choice applies until the next connect.</string>
+    <string name="auto_best_server_description">Checks profiles over HTTPS in rating order before connecting. If none respond, the VPN stays off. After a connection drops, the app also checks the replacement’s download speed.</string>
     <string name="connect_on_launch_title">Connect on app launch</string>
     <string name="connect_on_launch_description">Turn VPN on as soon as the app is opened.</string>
     <string name="event_notifications_title">Event notifications</string>
@@ -898,4 +901,8 @@
     <string name="app_update_confirm_text">Tap to install the new version of ULtunnel</string>
     <string name="app_updated_title">ULtunnel updated</string>
     <string name="app_updated_text">Version %s installed</string>
+    <string name="app_section_launch">Launch</string>
+    <string name="app_section_connection">Connection</string>
+    <string name="app_section_subscription">Subscription</string>
+    <string name="app_section_about">About</string>
 </resources>

@@ -84,6 +84,7 @@ data class DashboardUiState(
 	val profiles: List<Profile> = emptyList(),
 	val selectedProfileId: Long = -1L,
 	val selectedProfileName: String? = null,
+	val pendingProfileSwitchId: Long? = null,
 	val isLoading: Boolean = false,
 	val hasGroups: Boolean = false,
 	val groupsCount: Int = 0,
@@ -275,7 +276,7 @@ class DashboardViewModel :
 		if (ServerRatingManager.state.value.running || CheckServiceRunner.busy.value) return
 		when (currentState.serviceStatus) {
 			Status.Starting, Status.Started -> stopService()
-			Status.Stopped -> sendGlobalEvent(UiEvent.RequestStartService)
+			Status.Stopped -> sendGlobalEvent(UiEvent.RequestStartService())
 			else -> { /* Ignore while transitioning */
 			}
 		}
@@ -305,6 +306,25 @@ class DashboardViewModel :
 	}
 
 	fun selectProfile(profileId: Long) {
+		if (currentState.isLoading || profileId == currentState.selectedProfileId) return
+		if (_serviceStatus.value == Status.Started) {
+			updateState { copy(pendingProfileSwitchId = profileId) }
+			return
+		}
+		applyProfileSelection(profileId)
+	}
+
+	fun confirmProfileSwitch() {
+		val profileId = currentState.pendingProfileSwitchId ?: return
+		dismissProfileSwitch()
+		applyProfileSelection(profileId)
+	}
+
+	fun dismissProfileSwitch() {
+		updateState { copy(pendingProfileSwitchId = null) }
+	}
+
+	private fun applyProfileSelection(profileId: Long) {
 		BoxService.onUserProfileSelection()
 		if (currentState.isLoading) return
 
@@ -340,7 +360,7 @@ class DashboardViewModel :
 			}
 			delay(100L.milliseconds)
 		}
-		sendGlobalEvent(UiEvent.RequestStartService)
+		sendGlobalEvent(UiEvent.RequestStartService(keepSelectedProfile = true))
 	}
 
 	fun editProfile(profile: Profile) {
