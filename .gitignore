@@ -1,9 +1,10 @@
 *.iml
 .gradle
+.kotlin/
 /local.properties
 /.idea/
 .DS_Store
-/build
+build/
 /captures
 .externalNativeBuild
 .cxx
@@ -14,7 +15,5 @@ local.properties
 /app/key.properties
 /CLAUDE.md
 /.claude/
-/app/ultunnel.jks
-/app/key.properties
-/CLAUDE.md
-/.claude/
+/app/other/release/
+/.ultasker.env

@@ -1,0 +1,181 @@
+package ru.ravel.ultunnel.utils
+
+import android.content.Context
+import android.util.Log
+import android.widget.Toast
+import com.google.gson.Gson
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import io.nekohasekai.libbox.Libbox
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import ru.ravel.ultunnel.bg.SubscriptionRefreshWorker
+import ru.ravel.ultunnel.database.Profile
+import ru.ravel.ultunnel.database.ProfileManager
+import ru.ravel.ultunnel.database.Settings
+import ru.ravel.ultunnel.database.TypedProfile
+import ru.ravel.ultunnel.model.ConfigFileFromServer
+import ru.ravel.ultunnel.model.ConfigWithServerName
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+object ProfileConfigsUpdater {
+
+	private const val TAG = "ProfileConfigsUpdater"
+	private val mutex = Mutex()
+
+	/** Итог синхронизации списка серверов. */
+	data class SyncResult(val total: Int, val added: Int, val removed: Int, val updated: Int) {
+		val changed: Boolean get() = added + removed + updated > 0
+	}
+
+	/** Обновление по кнопке: с сообщениями пользователю. */
+	suspend fun refreshProfiles(context: Context) {
+		if (Settings.accessKey.isBlank()) {
+			toast(context, "Укажите ключ доступа в настройках")
+			return
+		}
+		val result = runCatching { sync(context) }
+		result.onSuccess {
+			toast(context, if (it.changed) "Профили обновлены" else "Список серверов не изменился")
+			SubscriptionRefreshWorker.schedule(context)
+		}.onFailure {
+			Log.e(TAG, "refreshProfiles", it)
+			toast(context, "Не удалось обновить профили: ${it.message ?: it.javaClass.simpleName}")
+		}
+	}
+
+	/**
+	 * Загружает список серверов и приводит к нему профили на месте: совпадающие по имени
+	 * профили сохраняют id (выбор, рейтинг и порядок не сбрасываются), VPN не останавливается —
+	 * если изменился конфиг выбранного профиля, сервис перезагружается.
+	 * @throws IOException если сервер недоступен или ответ некорректен.
+	 */
+	suspend fun sync(context: Context): SyncResult = withContext(Dispatchers.IO) {
+		val key = Settings.accessKey.trim()
+		if (key.isEmpty()) throw IOException("Не задан ключ доступа")
+		val url = "https://admin.ultunnel.ru/api/v1/get-users-proxy-servers-singbox" +
+			"?secretKey=${URLEncoder.encode(key, "UTF-8")}&platform=android"
+		val fetched = fetchData(url)
+		// Пустой ответ не повод удалить все профили: скорее всего, это сбой на сервере.
+		if (fetched.isEmpty()) throw IOException("Сервер вернул пустой список серверов")
+		mutex.withLock { apply(context, fetched) }
+	}
+
+	private suspend fun apply(context: Context, fetched: List<ConfigFileFromServer>): SyncResult {
+		val configDirectory = File(context.filesDir, "configs").also { it.mkdirs() }
+		val existing = ProfileManager.list()
+		val unused = existing.toMutableList()
+		val previousSelected = Settings.selectedProfile
+		var added = 0
+		var updated = 0
+		var selectedContentChanged = false
+		val toUpdate = mutableListOf<Profile>()
+
+		fetched.forEachIndexed { index, config ->
+			val match = unused.firstOrNull { it.name == config.name }
+			if (match != null) {
+				unused.remove(match)
+				val file = File(match.typed.path)
+				val contentChanged = runCatching { file.readText() }.getOrNull() != config.content
+				val subscriptionUrl = config.subscriptionUrl.orEmpty()
+				val speedtestUrl = config.speedtestBaseUrl.orEmpty()
+				val metaChanged = match.typed.subscriptionURL != subscriptionUrl ||
+					match.typed.speedtestBaseURL != speedtestUrl || match.userOrder != index.toLong()
+				if (contentChanged) {
+					file.parentFile?.mkdirs()
+					file.writeText(config.content)
+					if (match.id == previousSelected) selectedContentChanged = true
+				}
+				if (contentChanged || metaChanged) {
+					match.typed.subscriptionURL = subscriptionUrl
+					match.typed.speedtestBaseURL = speedtestUrl
+					match.userOrder = index.toLong()
+					toUpdate += match
+					if (contentChanged) updated++
+				}
+			} else {
+				val typedProfile = TypedProfile()
+				val configFile = File(configDirectory, "${ProfileManager.nextFileID()}.json")
+				typedProfile.path = configFile.path
+				typedProfile.subscriptionURL = config.subscriptionUrl.orEmpty()
+				typedProfile.speedtestBaseURL = config.speedtestBaseUrl.orEmpty()
+				configFile.writeText(config.content)
+				val profile = Profile(name = config.name, typed = typedProfile)
+				profile.userOrder = index.toLong()
+				ProfileManager.create(profile)
+				added++
+			}
+		}
+		if (toUpdate.isNotEmpty()) ProfileManager.update(toUpdate)
+		if (unused.isNotEmpty()) {
+			ProfileManager.delete(unused)
+			unused.forEach { profile ->
+				val file = File(profile.typed.path)
+				if (file.parentFile?.canonicalPath == configDirectory.canonicalPath) file.delete()
+			}
+		}
+
+		val profiles = ProfileManager.list()
+		val selected = profiles.firstOrNull { it.id == previousSelected } ?: profiles.firstOrNull()
+		val selectionChanged = (selected?.id ?: -1L) != previousSelected
+		if (selectionChanged) {
+			Settings.selectedProfile = selected?.id ?: -1L
+			ProfileManager.notifySelectionChanged()
+		}
+		Settings.rebuildServiceMode()
+		Settings.subscriptionUpdatedAt = System.currentTimeMillis()
+		Settings.dataStore.flush()
+
+		if (selectedContentChanged || selectionChanged) {
+			// Сервис не запущен — reload просто не к чему применить.
+			runCatching { Libbox.newStandaloneCommandClient().serviceReload() }
+		}
+		return SyncResult(total = fetched.size, added = added, removed = unused.size, updated = updated)
+	}
+
+	private fun fetchData(url: String): List<ConfigFileFromServer> {
+		val gson = Gson()
+		val connection = URL(url).openConnection() as HttpURLConnection
+		try {
+			connection.requestMethod = "GET"
+			connection.connectTimeout = 10_000
+			connection.readTimeout = 15_000
+			val code = connection.responseCode
+			if (code != HttpURLConnection.HTTP_OK) throw IOException("Сервер ответил HTTP $code")
+			val content = connection.inputStream.bufferedReader().readText()
+			val jsonElement = try {
+				JsonParser.parseString(content)
+			} catch (e: Exception) {
+				throw IOException("Некорректный ответ сервера")
+			}
+			if (!jsonElement.isJsonArray) throw IOException("Некорректный ответ сервера")
+			return jsonElement.asJsonArray.flatMap { configWithServerName ->
+				val json = gson.fromJson(configWithServerName, ConfigWithServerName::class.java)
+				json.configs
+					.map { gson.fromJson(it, JsonObject::class.java) }
+					.map { cfgJson ->
+						val normalized = MobileProfileConfig.normalize(org.json.JSONObject(cfgJson.toString()))
+						val protocol = MobileProfileConfig.protocol(normalized)
+						ConfigFileFromServer(
+							content = normalized.toString(),
+							name = "${json.server}-$protocol",
+							subscriptionUrl = json.subscriptionUrl,
+							speedtestBaseUrl = json.speedtestBaseUrl,
+						)
+					}
+			}
+		} finally {
+			connection.disconnect()
+		}
+	}
+
+	private suspend fun toast(context: Context, text: String) = withContext(Dispatchers.Main) {
+		Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+	}
+}
