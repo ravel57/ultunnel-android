@@ -69,6 +69,7 @@ object PowerReportManager {
     }
 
     private fun scanReports(): List<PowerReport> {
+        if (!::workingDir.isInitialized) return emptyList()
         val reportsDir = File(workingDir, POWER_REPORTS_DIR_NAME)
         if (!reportsDir.isDirectory) return emptyList()
         val directories = reportsDir.listFiles { file -> file.isDirectory } ?: return emptyList()
@@ -147,7 +148,9 @@ object PowerReportManager {
     }
 
     suspend fun deleteAll() = withContext(Dispatchers.IO) {
-        File(workingDir, POWER_REPORTS_DIR_NAME).deleteRecursively()
+        if (::workingDir.isInitialized) {
+            File(workingDir, POWER_REPORTS_DIR_NAME).deleteRecursively()
+        }
         _reports.value = emptyList()
         _unreadCount.value = 0
     }

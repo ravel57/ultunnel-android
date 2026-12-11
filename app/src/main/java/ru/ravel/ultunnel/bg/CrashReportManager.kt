@@ -130,6 +130,7 @@ object CrashReportManager {
     }
 
     private fun scanCrashReports(): List<CrashReport> {
+        if (!::workingDir.isInitialized) return emptyList()
         val crashReportsDir = File(workingDir, CRASH_REPORTS_DIR_NAME)
         if (!crashReportsDir.isDirectory) return emptyList()
         val directories = crashReportsDir.listFiles { file -> file.isDirectory } ?: return emptyList()
@@ -193,7 +194,9 @@ object CrashReportManager {
     }
 
     suspend fun deleteAll() = withContext(Dispatchers.IO) {
-        File(workingDir, CRASH_REPORTS_DIR_NAME).deleteRecursively()
+        if (::workingDir.isInitialized) {
+            File(workingDir, CRASH_REPORTS_DIR_NAME).deleteRecursively()
+        }
         _reports.value = emptyList()
         _unreadCount.value = 0
     }

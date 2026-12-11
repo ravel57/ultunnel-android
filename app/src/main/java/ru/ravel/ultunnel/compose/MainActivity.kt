@@ -1299,9 +1299,9 @@ class MainActivity :
 
 		LaunchedEffect(Unit) {
 			withContext(Dispatchers.IO) {
-				CrashReportManager.refresh()
-				OOMReportManager.refresh()
-				PowerReportManager.refresh()
+				runCatching { CrashReportManager.refresh() }
+				runCatching { OOMReportManager.refresh() }
+				runCatching { PowerReportManager.refresh() }
 			}
 		}
 
@@ -1337,6 +1337,13 @@ class MainActivity :
 									label = { Text(stringResource(screen.titleRes)) },
 									selected = selected,
 									onClick = {
+										if (Settings.accessKey.isBlank() && screen != Screen.Settings) {
+											navController.navigate(Screen.Settings.route) {
+												popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
+												launchSingleTop = true
+											}
+											return@NavigationRailItem
+										}
 										navController.navigate(screen.route) {
 											popUpTo(navController.graph.findStartDestination().id) {
 												saveState = true

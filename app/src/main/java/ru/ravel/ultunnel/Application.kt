@@ -117,9 +117,9 @@ class Application : Application() {
 		}
 	}
 
-	private fun installWorkingDir(): File? {
+	private fun installWorkingDir(): File {
 		workingDir?.let { return it }
-		val dir = getExternalFilesDir(null) ?: return null
+		val dir = getExternalFilesDir(null) ?: filesDir
 		dir.mkdirs()
 		CrashReportManager.install(dir, filesDir)
 		OOMReportManager.install(dir)
@@ -130,13 +130,13 @@ class Application : Application() {
 
 	suspend fun setupLibbox() = setupAccess.withLock {
 		if (setupCompleted) return@withLock
-		val dir = installWorkingDir() ?: error("android: external storage unavailable")
+		val dir = installWorkingDir()
 		Libbox.setup(createSetupOptions(filesDir, dir, cacheDir))
 		setupCompleted = true
 	}
 
 	fun reloadSetupOptions() {
-		val dir = getExternalFilesDir(null) ?: return
+		val dir = installWorkingDir()
 		Libbox.reloadSetupOptions(createSetupOptions(filesDir, dir, cacheDir))
 	}
 

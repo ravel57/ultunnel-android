@@ -181,7 +181,6 @@ android {
 
 dependencies {
     implementation(libs.androidx.swiperefreshlayout)
-	implementation(libs.androidx.compose.material)
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 
 	// libbox

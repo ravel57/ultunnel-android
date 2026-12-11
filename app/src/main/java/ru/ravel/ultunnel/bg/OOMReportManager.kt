@@ -64,6 +64,7 @@ object OOMReportManager {
     }
 
     private fun scanReports(): List<OOMReport> {
+        if (!::workingDir.isInitialized) return emptyList()
         val reportsDir = File(workingDir, OOM_REPORTS_DIR_NAME)
         if (!reportsDir.isDirectory) return emptyList()
         val directories = reportsDir.listFiles { file -> file.isDirectory } ?: return emptyList()
@@ -133,7 +134,9 @@ object OOMReportManager {
     }
 
     suspend fun deleteAll() = withContext(Dispatchers.IO) {
-        File(workingDir, OOM_REPORTS_DIR_NAME).deleteRecursively()
+        if (::workingDir.isInitialized) {
+            File(workingDir, OOM_REPORTS_DIR_NAME).deleteRecursively()
+        }
         _reports.value = emptyList()
         _unreadCount.value = 0
     }

@@ -19,7 +19,6 @@ reorderable = "3.1.0"
 spotless = "8.8.0"
 ktlint = "1.8.0"
 swiperefreshlayout = "1.2.0"
-composeMaterial = "1.5.6"
 [libraries]
 androidx-compose-bom = { module = "androidx.compose:compose-bom" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -43,7 +42,6 @@ kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutine
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
 material = { module = "com.google.android.material:material", version.ref = "material" }
 reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
-androidx-compose-material = { group = "androidx.wear.compose", name = "compose-material", version.ref = "composeMaterial" }
 
 [plugins]
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
