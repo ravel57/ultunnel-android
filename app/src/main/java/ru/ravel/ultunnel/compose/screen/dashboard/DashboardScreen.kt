@@ -94,7 +94,7 @@ fun DashboardScreen(
 			try {
 				ProfileConfigsUpdater.refreshProfiles(context)
 			} catch (e: Exception) {
-				Toast.makeText(context, e.message ?: "Ошибка обновления профилей", Toast.LENGTH_LONG).show()
+				Toast.makeText(context, e.message ?: context.getString(R.string.error_refresh_profiles_generic), Toast.LENGTH_LONG).show()
 			} finally {
 				isRefreshing = false
 			}

@@ -113,7 +113,7 @@ fun SettingsScreen(navController: NavController, showStartFab: Boolean = false) 
 		) {
 			Column {
 				// Access key
-				Text(text = "Ключ доступа", style = MaterialTheme.typography.bodyLarge)
+				Text(text = stringResource(R.string.access_key_title), style = MaterialTheme.typography.bodyLarge)
 				Spacer(Modifier.height(8.dp))
 
 				OutlinedTextField(
@@ -123,7 +123,7 @@ fun SettingsScreen(navController: NavController, showStartFab: Boolean = false) 
 						Settings.accessKey = it.trim()
 					},
 					singleLine = true,
-					label = { Text("Введите ключ") },
+					label = { Text(stringResource(R.string.access_key_hint)) },
 					modifier = Modifier.fillMaxWidth(),
 				)
 
@@ -143,7 +143,7 @@ fun SettingsScreen(navController: NavController, showStartFab: Boolean = false) 
 				},
 				modifier = Modifier.fillMaxWidth(),
 				) {
-					Text("Обновить конфиги")
+					Text(stringResource(R.string.refresh_configs))
 				}
 
 				ListItem(

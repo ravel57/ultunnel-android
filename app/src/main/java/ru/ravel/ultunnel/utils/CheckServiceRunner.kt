@@ -45,7 +45,7 @@ object CheckServiceRunner {
 		_serviceStatus.value = status
 	}
 
-	class BusyException : IllegalStateException("Уже идёт проверка серверов")
+	class BusyException : IllegalStateException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.check_runner_busy))
 
 	/**
 	 * Выполняет [block], когда локальные порты проверки открыты; ports — profileId → порт.
@@ -56,7 +56,7 @@ object CheckServiceRunner {
 		config: ProfileCheckConfigBuilder.Result,
 		block: suspend (ports: Map<Long, Int>) -> T,
 	): T {
-		val content = requireNotNull(config.content) { "Нет профилей для проверки" }
+		val content = requireNotNull(config.content) { ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.check_runner_no_profiles) }
 		if (!mutex.tryLock()) throw BusyException()
 		_busy.value = true
 
@@ -99,7 +99,7 @@ object CheckServiceRunner {
 		withTimeoutOrNull(VPN_STOP_TIMEOUT_MS.milliseconds) {
 			_serviceStatus.first { it == Status.Stopped }
 		} ?: throw IllegalStateException(
-			"VPN не остановился за ${VPN_STOP_TIMEOUT_MS / 1000} секунд. Текущий статус: ${_serviceStatus.value}",
+			ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.check_runner_vpn_stop_timeout, VPN_STOP_TIMEOUT_MS / 1000, _serviceStatus.value.toString()),
 		)
 	}
 
@@ -110,7 +110,7 @@ object CheckServiceRunner {
 				while (!isLocalPortOpen(port)) delay(100L)
 			}
 		} catch (e: TimeoutCancellationException) {
-			throw IllegalStateException("Сервис проверки не запустился за ${timeoutMs / 1000} с")
+			throw IllegalStateException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.check_runner_start_timeout, timeoutMs / 1000))
 		}
 	}
 

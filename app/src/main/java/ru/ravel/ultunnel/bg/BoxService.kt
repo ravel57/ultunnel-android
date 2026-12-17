@@ -395,7 +395,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 	/** Возвращает (имя для уведомления, конфиг) либо null, если конфиг недоступен (alert уже показан). */
 	private suspend fun loadServiceConfig(): Pair<String, String>? {
 		configCheckContent?.let { checkContent ->
-			return "Проверка профилей" to checkContent
+			return Application.localizedString(R.string.profile_check_service_label) to checkContent
 		}
 
 		val selectedProfileId = Settings.selectedProfile

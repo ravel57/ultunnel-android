@@ -49,7 +49,7 @@ object ProfileCheckConfigBuilder {
 				Libbox.checkConfig(assemble(mapOf(profile.id to item), mapOf(profile.id to 0)).toString())
 				prepared[profile.id] = item
 			} catch (e: Exception) {
-				errors[profile.id] = "Ошибка конфига: ${e.message?.replace(Regex("\\u001B\\[[0-?]*[ -/]*[@-~]"), "") ?: e.javaClass.simpleName}"
+				errors[profile.id] = ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.config_builder_error, e.message?.replace(Regex("\\u001B\\[[0-?]*[ -/]*[@-~]"), "") ?: e.javaClass.simpleName)
 			}
 		}
 
@@ -91,7 +91,7 @@ object ProfileCheckConfigBuilder {
 		}
 
         val nodes = (rawOutbounds + rawEndpoints).associateBy { it.getString("tag") }
-        require(nodes.size == rawOutbounds.size + rawEndpoints.size) { "повторяется тег outbound/endpoint" }
+        require(nodes.size == rawOutbounds.size + rawEndpoints.size) { ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.config_builder_duplicate_tag) }
         val knownTags = nodes.keys
 		val finalTag = config.optJSONObject("route")?.optString("final").orEmpty()
 		val mainTag = when {
@@ -99,15 +99,15 @@ object ProfileCheckConfigBuilder {
 			finalTag.isNotEmpty() && finalTag in knownTags && nodes[finalTag]?.optString("type") !in setOf("direct", "block", "dns") -> finalTag
             rawEndpoints.isNotEmpty() -> rawEndpoints.first().getString("tag")
             rawOutbounds.any { it.optString("type") != "direct" } -> rawOutbounds.first { it.optString("type") != "direct" }.getString("tag")
-			else -> throw IllegalStateException("в профиле нет outbounds")
+			else -> throw IllegalStateException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.config_builder_no_outbounds))
 		}
 
         val reachable = linkedSetOf<String>()
         val active = mutableSetOf<String>()
         fun visit(tag: String) {
-            require(tag !in active) { "циклическая зависимость: $tag" }
+            require(tag !in active) { ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.config_builder_cyclic_dep, tag) }
             if (tag in reachable) return
-            val item = nodes[tag] ?: error("не найдена зависимость: $tag")
+            val item = nodes[tag] ?: error(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.config_builder_missing_dep, tag))
             active.add(tag)
             listOf("detour", "default").map { item.optString(it) }.filter { it.isNotEmpty() }.forEach(::visit)
             item.optJSONArray("outbounds")?.let { list -> (0 until list.length()).forEach { visit(list.getString(it)) } }
@@ -118,7 +118,7 @@ object ProfileCheckConfigBuilder {
         rawEndpoints.filter { it.optString("tag") in reachable && it.optString("type") == "wireguard" }.forEach { endpoint ->
             val peers = endpoint.optJSONArray("peers").toObjectList()
             require(peers.isNotEmpty() && peers.all { it.optString("address").isNotBlank() && it.optInt("port") in 1..65535 }) {
-                "нет адреса или порта peer WireGuard/AmneziaWG; обновите конфиги из админки"
+                ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.config_builder_wg_peer_missing)
             }
             endpoint.put("system", false).put("listen_port", 0)
             endpoint.remove("name")

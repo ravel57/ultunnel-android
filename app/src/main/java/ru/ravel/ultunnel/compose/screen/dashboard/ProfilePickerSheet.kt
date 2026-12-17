@@ -1,5 +1,6 @@
 package ru.ravel.ultunnel.compose.screen.dashboard
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -18,10 +19,14 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -29,11 +34,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,6 +102,37 @@ fun ProfilePickerSheet(
         }
     }
 
+    var searchVisible by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val searchFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val normalizedQuery = if (searchVisible) searchQuery.trim() else ""
+
+    LaunchedEffect(searchVisible) {
+        if (searchVisible) {
+            searchFocusRequester.requestFocus()
+            keyboardController?.show()
+        } else {
+            keyboardController?.hide()
+        }
+    }
+    val filteredProfiles = remember(displayedProfiles, normalizedQuery, measurements) {
+        if (normalizedQuery.isEmpty()) {
+            displayedProfiles
+        } else {
+            displayedProfiles.filter { profile ->
+                if (profile.name.contains(normalizedQuery, ignoreCase = true)) {
+                    true
+                } else {
+                    val m = measurements[profile.id]
+                    m?.country?.contains(normalizedQuery, ignoreCase = true) == true ||
+                        m?.city?.contains(normalizedQuery, ignoreCase = true) == true ||
+                        m?.ip?.contains(normalizedQuery, ignoreCase = true) == true
+                }
+            }
+        }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -116,13 +157,68 @@ fun ProfilePickerSheet(
                         fontWeight = FontWeight.Bold,
                     )
                 }
+                if (profiles.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            if (searchVisible) {
+                                searchVisible = false
+                                searchQuery = ""
+                            } else {
+                                searchVisible = true
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = if (searchVisible) Icons.Default.Close else Icons.Default.Search,
+                            contentDescription = stringResource(R.string.search_profiles),
+                            tint = if (searchVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
 
             ServerMeasurementControls(
                 state = rating,
-                hasProfiles = profiles.isNotEmpty(),
+                profiles = profiles,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
             )
+
+            AnimatedVisibility(visible = profiles.isNotEmpty() && searchVisible) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    placeholder = { Text(stringResource(R.string.search_profiles)) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                        )
+                    },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = {
+                                if (searchQuery.isNotEmpty()) {
+                                    searchQuery = ""
+                                } else {
+                                    searchVisible = false
+                                }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = stringResource(R.string.clear),
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 12.dp)
+                        .focusRequester(searchFocusRequester),
+                )
+            }
 
             val lazyListState = rememberLazyListState()
             val reorderableLazyListState =
@@ -130,31 +226,46 @@ fun ProfilePickerSheet(
                     onProfileMove(from.index, to.index)
                 }
 
-            LazyColumn(
-                state = lazyListState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 100.dp, max = 400.dp)
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                itemsIndexed(displayedProfiles, key = { _, profile -> profile.id }) { _, profile ->
-                    ReorderableItem(
-                        reorderableLazyListState,
-                        key = profile.id,
-                    ) { isDragging ->
-                        ProfilePickerRow(
-                            profile = profile,
-                            isSelected = profile.id == selectedProfileId,
-                            isDragging = isDragging,
-                            enabled = !rating.running,
-                            measurement = measurements[profile.id],
-                            onSelect = {
-                                onProfileSelected(profile)
-                                onDismiss()
-                            },
-                            modifier = if (sortByRating || rating.running) Modifier else Modifier.longPressDraggableHandle(),
-                        )
+            if (filteredProfiles.isEmpty() && normalizedQuery.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.nothing_found),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 24.dp),
+                )
+            } else {
+                LazyColumn(
+                    state = lazyListState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 100.dp, max = 400.dp)
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    itemsIndexed(filteredProfiles, key = { _, profile -> profile.id }) { _, profile ->
+                        ReorderableItem(
+                            reorderableLazyListState,
+                            key = profile.id,
+                        ) { isDragging ->
+                            ProfilePickerRow(
+                                profile = profile,
+                                isSelected = profile.id == selectedProfileId,
+                                isDragging = isDragging,
+                                enabled = !rating.running,
+                                measurement = measurements[profile.id],
+                                onSelect = {
+                                    onProfileSelected(profile)
+                                    onDismiss()
+                                },
+                                modifier = if (sortByRating || rating.running || normalizedQuery.isNotEmpty()) {
+                                    Modifier
+                                } else {
+                                    Modifier.longPressDraggableHandle()
+                                },
+                            )
+                        }
                     }
                 }
             }

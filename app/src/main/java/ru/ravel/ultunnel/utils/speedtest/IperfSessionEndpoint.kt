@@ -11,7 +11,7 @@ object IperfSessionEndpoint {
 		if (!baseUrl.isNullOrBlank()) return fromBase(baseUrl)
 		if (!subscriptionUrl.isNullOrBlank()) return fromSubscription(subscriptionUrl)
 		if (!sni.isNullOrBlank()) return fromSni(sni)
-		throw IOException("В конфиге и соседних профилях сервера отсутствует SNI для замера скорости")
+		throw IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.iperf_no_sni))
 	}
 
 	fun fromSni(sni: String): String {
@@ -19,13 +19,13 @@ object IperfSessionEndpoint {
 		val url = try {
 			URI(source)
 		} catch (_: Exception) {
-			throw IOException("Некорректный SNI серверной панели")
+			throw IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.iperf_invalid_sni))
 		}
 		if (url.scheme?.lowercase() !in setOf("http", "https") || url.host.isNullOrBlank() || url.rawUserInfo != null ||
 			url.rawQuery != null || url.rawFragment != null || url.rawPath.orEmpty() !in setOf("", "/") ||
 			(url.port != -1 && url.port !in 1..65535)
 		) {
-			throw IOException("Некорректный SNI серверной панели")
+			throw IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.iperf_invalid_sni))
 		}
 		return fromBase("${url.scheme}://${url.rawAuthority}/sub")
 	}
@@ -79,30 +79,30 @@ object IperfSessionEndpoint {
 		val url = try {
 			URI(source)
 		} catch (_: Exception) {
-			throw IOException("Некорректный адрес панели для замера скорости")
+			throw IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.iperf_invalid_panel_url))
 		}
 		if (url.scheme?.lowercase() !in setOf("http", "https") || url.host.isNullOrBlank() ||
 			url.rawUserInfo != null || url.rawQuery != null || url.rawFragment != null ||
 			(url.port != -1 && url.port !in 1..65535)
 		) {
-			throw IOException("Некорректный адрес панели для замера скорости")
+			throw IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.iperf_invalid_panel_url))
 		}
 		return "${url.scheme}://${url.rawAuthority}${url.rawPath.orEmpty().trimEnd('/')}/speedtest/iperf/session"
 	}
 
 	fun fromSubscription(subscriptionUrl: String?): String {
 		val source = subscriptionUrl?.takeIf { it.isNotBlank() }
-			?: throw IOException("Нет исходной ссылки подписки для замера скорости. Обновите или импортируйте профиль из подписки")
+			?: throw IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.iperf_no_subscription_url))
 		val url = try {
 			URI(source)
 		} catch (_: Exception) {
-			throw IOException("Некорректная ссылка подписки")
+			throw IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.iperf_invalid_subscription_url))
 		}
 		val path = url.rawPath.orEmpty().trimEnd('/')
 		if (url.scheme?.lowercase() !in setOf("http", "https") || url.host.isNullOrBlank() ||
 			url.rawUserInfo != null || path.isEmpty()
 		) {
-			throw IOException("Некорректная ссылка подписки")
+			throw IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.iperf_invalid_subscription_url))
 		}
 		val parent = path.substringBeforeLast('/', "")
 		return "${url.scheme}://${url.rawAuthority}$parent/speedtest/iperf/session"

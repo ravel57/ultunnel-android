@@ -139,7 +139,7 @@ fun RoutingSettingsScreen(
 				runCatching {
 					val text = context.contentResolver.openInputStream(uri)!!.use { input ->
 						val bytes = input.readNBytesCompat(MAX_IMPORT_BYTES + 1)
-						require(bytes.size <= MAX_IMPORT_BYTES) { "Файл слишком большой" }
+						require(bytes.size <= MAX_IMPORT_BYTES) { context.getString(R.string.error_file_too_large) }
 						String(bytes)
 					}
 					RoutingTransfer.import(text, state)

@@ -842,7 +842,7 @@ class DashboardViewModel :
 	fun checkAllProfilesThroughVpn() {
 		if (currentState.checkingProfiles) return
 		if (CheckServiceRunner.busy.value) {
-			sendErrorMessage("Дождитесь окончания замера серверов")
+			sendErrorMessage(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.error_wait_server_rating))
 			return
 		}
 
@@ -858,7 +858,7 @@ class DashboardViewModel :
 							profileCheckResults = profiles.associate { profile ->
 								profile.id to ProfileCheckResult(
 									state = ProfileCheckState.Checking,
-									message = "Подготовка конфига...",
+									message = ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.profile_check_preparing),
 								)
 							},
 						)
@@ -888,7 +888,7 @@ class DashboardViewModel :
 							ports.keys.forEach { profileId ->
 								updateProfileCheckResult(
 									profileId,
-									ProfileCheckResult(ProfileCheckState.Checking, "Проверка..."),
+									ProfileCheckResult(ProfileCheckState.Checking, ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.profile_check_checking)),
 								)
 							}
 						}
@@ -903,18 +903,18 @@ class DashboardViewModel :
 										val startedAt = System.nanoTime()
 										val ip = requestIpThroughProxy(port)
 										latencies[profileId] = (System.nanoTime() - startedAt) / 1_000_000
-										ProfileCheckResult(ProfileCheckState.Success, "Работает, IP: $ip")
+										ProfileCheckResult(ProfileCheckState.Success, ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.profile_check_working_ip, ip))
 									} catch (e: TimeoutCancellationException) {
 										ProfileCheckResult(
 											ProfileCheckState.Failed,
-											"Нет ответа за ${PROFILE_CHECK_TIMEOUT_MS / 1000.0} с",
+											ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.profile_check_no_response_seconds, (PROFILE_CHECK_TIMEOUT_MS / 1000.0).toString()),
 										)
 									} catch (e: CancellationException) {
 										throw e
 									} catch (e: Exception) {
 										ProfileCheckResult(
 											ProfileCheckState.Failed,
-											e.message ?: "Конфиг не работает",
+											e.message ?: ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.profile_check_not_working),
 										)
 									}
 
@@ -933,7 +933,7 @@ class DashboardViewModel :
 					throw e
 				} catch (e: IllegalStateException) {
 					// VPN не остановился или сервис проверки не поднялся.
-					val message = e.message ?: "Сервис проверки не запустился"
+					val message = e.message ?: ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.profile_check_service_failed)
 					withContext(Dispatchers.Main) {
 						builtConfig.ports.keys.forEach { profileId ->
 							updateProfileCheckResult(profileId, ProfileCheckResult(ProfileCheckState.Failed, message))
@@ -997,13 +997,13 @@ class DashboardViewModel :
 					val code = connection.responseCode
 
 					if (code !in 200..299) {
-						throw IllegalStateException("ipinfo.io/ip вернул HTTP $code")
+						throw IllegalStateException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.profile_check_ipinfo_http, code))
 					}
 
 					val ip = connection.inputStream.bufferedReader().use { it.readText() }.trim()
 
 					if (!com.google.common.net.InetAddresses.isInetAddress(ip)) {
-						throw IllegalStateException("ipinfo.io/ip вернул пустой IP")
+						throw IllegalStateException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.profile_check_ipinfo_empty))
 					}
 
 					ip

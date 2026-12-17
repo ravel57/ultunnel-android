@@ -142,15 +142,15 @@ object ServerRatingManager {
 		}
 	}
 
-	fun start(mode: Mode) {
+	fun start(mode: Mode, selectedProfileIds: Set<Long>? = null) {
 		if (_state.value.running || CheckServiceRunner.busy.value) {
-			_state.update { it.copy(error = if (it.running) null else "Дождитесь окончания проверки профилей") }
+			_state.update { it.copy(error = if (it.running) null else ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.rating_wait_profile_check)) }
 			return
 		}
 		_state.update { it.copy(running = true, mode = mode, error = null) }
 		job = scope.launch {
 			try {
-				measure(mode)
+				measure(mode, selectedProfileIds)
 			} finally {
 				withContext(NonCancellable) {
 					_state.update { current ->
@@ -194,25 +194,33 @@ object ServerRatingManager {
 		_state.update { it.copy(error = null) }
 	}
 
-	private suspend fun measure(mode: Mode) {
-		val profiles = ProfileManager.list()
-		if (profiles.isEmpty()) {
-			_state.update { it.copy(error = "Нет профилей для замера") }
+	private suspend fun measure(mode: Mode, selectedProfileIds: Set<Long>? = null) {
+		val allProfiles = ProfileManager.list()
+		if (allProfiles.isEmpty()) {
+			_state.update { it.copy(error = ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.rating_no_profiles)) }
 			return
 		}
+		val targetIds = selectedProfileIds?.takeIf { it.isNotEmpty() }
+		val profiles = if (targetIds == null) allProfiles else allProfiles.filter { it.id in targetIds }
+		if (profiles.isEmpty()) return
+		val targetIdSet = profiles.map { it.id }.toSet()
 		val previous = _state.value.results.associateBy { it.name }.ifEmpty { loadStored() }
 		_state.update { current ->
 			current.copy(
 				loaded = true,
 				lastRunAt = System.currentTimeMillis(),
-				results = profiles.map { profile ->
-					(previous[profile.name] ?: ServerMeasurement(profile.id, profile.name)).copy(
-						profileId = profile.id,
-						state = MeasureState.Measuring,
-						phase = MeasurePhase.Prepare,
-						error = null,
-						liveMbps = null,
-					)
+				results = allProfiles.map { profile ->
+					val base = (previous[profile.name] ?: ServerMeasurement(profile.id, profile.name)).copy(profileId = profile.id)
+					if (profile.id in targetIdSet) {
+						base.copy(
+							state = MeasureState.Measuring,
+							phase = MeasurePhase.Prepare,
+							error = null,
+							liveMbps = null,
+						)
+					} else {
+						base
+					}
 				},
 			)
 		}
@@ -250,7 +258,7 @@ object ServerRatingManager {
 			throw e
 		} catch (e: Exception) {
 			Log.w(TAG, "measurement failed", e)
-			val message = e.message ?: "Замер не удался"
+			val message = e.message ?: ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.rating_failed)
 			_state.update { current ->
 				current.copy(
 					error = message,
@@ -286,11 +294,11 @@ object ServerRatingManager {
 				)
 			}
 		} catch (e: TimeoutCancellationException) {
-			fail(id, "Нет ответа за ${EXIT_LOOKUP_TIMEOUT_MS / 1000} с")
+			fail(id, ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.rating_no_response_seconds, EXIT_LOOKUP_TIMEOUT_MS / 1000))
 		} catch (e: CancellationException) {
 			throw e
 		} catch (e: Exception) {
-			fail(id, e.message ?: "Сервер недоступен")
+			fail(id, e.message ?: ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.rating_server_unavailable))
 		}
 	}
 
@@ -320,9 +328,9 @@ object ServerRatingManager {
 			}
 		} catch (e: CancellationException) {
 			if (e !is TimeoutCancellationException) throw e
-			speedFailed(id, "Замер скорости не уложился в ${SPEED_TIMEOUT_MS / 1000} с")
+			speedFailed(id, ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.rating_speed_timeout, SPEED_TIMEOUT_MS / 1000))
 		} catch (e: Exception) {
-			speedFailed(id, e.message ?: "Замер скорости не удался")
+			speedFailed(id, e.message ?: ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.rating_speed_failed))
 		}
 	}
 

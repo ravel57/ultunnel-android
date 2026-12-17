@@ -31,7 +31,7 @@ class UpdateInstallReceiver : BroadcastReceiver() {
 				} else {
 					@Suppress("DEPRECATION")
 					intent.getParcelableExtra(Intent.EXTRA_INTENT)
-				} ?: return UltunnelUpdater.onInstallFinished(message ?: "Установка не подтверждена")
+				} ?: return UltunnelUpdater.onInstallFinished(message ?: ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.updater_install_not_confirmed))
 				confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 				if (AppLifecycleObserver.isForeground.value) {
 					runCatching { context.startActivity(confirm) }
@@ -45,7 +45,7 @@ class UpdateInstallReceiver : BroadcastReceiver() {
 
 			PackageInstaller.STATUS_SUCCESS -> UltunnelUpdater.onInstallFinished(null)
 
-			else -> UltunnelUpdater.onInstallFinished(message ?: "Установка не удалась (код $status)")
+			else -> UltunnelUpdater.onInstallFinished(message ?: ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.updater_install_failed_code, status))
 		}
 	}
 

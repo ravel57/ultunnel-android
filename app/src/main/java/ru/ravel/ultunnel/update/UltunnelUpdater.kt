@@ -165,9 +165,9 @@ object UltunnelUpdater {
 				connection.setRequestProperty("Accept", "application/json")
 				when (val code = connection.responseCode) {
 					HttpURLConnection.HTTP_OK -> connection.inputStream.bufferedReader().readText()
-					HttpURLConnection.HTTP_NOT_FOUND -> throw IOException("На сервере пока нет сборки для Android")
-					in 300..399 -> throw IOException("Сервер обновлений перенаправляет запрос (HTTP $code)")
-					else -> throw IOException("Сервер обновлений ответил HTTP $code")
+					HttpURLConnection.HTTP_NOT_FOUND -> throw IOException(Application.localizedString(R.string.updater_no_android_build))
+					in 300..399 -> throw IOException(Application.localizedString(R.string.updater_redirect, code))
+					else -> throw IOException(Application.localizedString(R.string.updater_http_error, code))
 				}
 			} finally {
 				connection.disconnect()
@@ -175,7 +175,7 @@ object UltunnelUpdater {
 			val release = try {
 				parseRelease(body)
 			} catch (e: Exception) {
-				throw IOException("Некорректный ответ сервера обновлений")
+				throw IOException(Application.localizedString(R.string.updater_invalid_response))
 			}
 			// Сервер тоже сравнивает версии, но доверяем только своему сравнению:
 			// откат на старую сборку не должен ставиться.
@@ -207,7 +207,7 @@ object UltunnelUpdater {
 	/** Скачивает и проверяет сборку. Уже скачанную и проверенную повторно не качает. */
 	suspend fun download(release: Release): File = withContext(Dispatchers.IO) {
 		busy.withLock {
-			require(validVersion(release.version)) { "Некорректная версия сборки: ${release.version}" }
+			require(validVersion(release.version)) { Application.localizedString(R.string.updater_invalid_version, release.version) }
 			val target = File(updatesDir(), apkName(release))
 			if (target.exists() && runCatching { verify(target, release) }.isSuccess) {
 				_state.update { it.copy(readyFile = target) }
@@ -224,7 +224,7 @@ object UltunnelUpdater {
 				val connection = open("https://$HOST/${release.version}", 60_000)
 				try {
 					val code = connection.responseCode
-					if (code != HttpURLConnection.HTTP_OK) throw IOException("Сервер обновлений ответил HTTP $code")
+					if (code != HttpURLConnection.HTTP_OK) throw IOException(Application.localizedString(R.string.updater_http_error, code))
 					val total = connection.contentLengthLong.takeIf { it > 0 } ?: release.sizeBytes
 					connection.inputStream.use { input ->
 						part.outputStream().use { output ->
@@ -248,7 +248,7 @@ object UltunnelUpdater {
 					connection.disconnect()
 				}
 				verify(part, release)
-				if (!part.renameTo(target)) throw IOException("Не удалось сохранить обновление")
+				if (!part.renameTo(target)) throw IOException(Application.localizedString(R.string.updater_save_failed))
 				_state.update { it.copy(downloading = false, readyFile = target, downloadedBytes = target.length()) }
 				target
 			} catch (e: Exception) {
@@ -261,10 +261,10 @@ object UltunnelUpdater {
 
 	private fun verify(file: File, release: Release) {
 		release.sizeBytes?.let { size ->
-			if (file.length() != size) throw IOException("Размер скачанной сборки не совпадает (${file.length()} вместо $size)")
+			if (file.length() != size) throw IOException(Application.localizedString(R.string.updater_size_mismatch, file.length(), size))
 		}
 		val expected = release.sha256?.lowercase()?.trim()
-			?: throw IOException("Сервер не прислал sha256 сборки — установка небезопасна")
+			?: throw IOException(Application.localizedString(R.string.updater_missing_sha256))
 		val digest = MessageDigest.getInstance("SHA-256")
 		FileInputStream(file).use { input ->
 			val buffer = ByteArray(64 * 1024)
@@ -275,7 +275,7 @@ object UltunnelUpdater {
 			}
 		}
 		val actual = digest.digest().joinToString("") { "%02x".format(it) }
-		if (actual != expected) throw IOException("Контрольная сумма сборки не совпадает")
+		if (actual != expected) throw IOException(Application.localizedString(R.string.updater_checksum_mismatch))
 		verifyPackage(file)
 	}
 
@@ -288,17 +288,17 @@ object UltunnelUpdater {
 		} else {
 			PackageManager.GET_SIGNATURES
 		}
-		val archive = pm.getPackageArchiveInfo(file.path, flags) ?: throw IOException("Скачанный файл — не APK")
+		val archive = pm.getPackageArchiveInfo(file.path, flags) ?: throw IOException(Application.localizedString(R.string.updater_not_apk))
 		val packageName = Application.application.packageName
-		if (archive.packageName != packageName) throw IOException("Сборка другого приложения: ${archive.packageName}")
+		if (archive.packageName != packageName) throw IOException(Application.localizedString(R.string.updater_wrong_package, archive.packageName))
 		val archiveCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) archive.longVersionCode else archive.versionCode.toLong()
-		if (archiveCode <= currentVersionCode) throw IOException("Сборка не новее установленной (versionCode $archiveCode)")
+		if (archiveCode <= currentVersionCode) throw IOException(Application.localizedString(R.string.updater_not_newer, archiveCode))
 		val installed = pm.getPackageInfo(packageName, flags)
 		val expected = signatures(installed)
 		val actual = signatures(archive)
 		// Если система не отдала подписи архива, её проверит сам PackageInstaller при установке.
 		if (expected.isNotEmpty() && actual.isNotEmpty() && expected != actual) {
-			throw IOException("Сборка подписана другим ключом")
+			throw IOException(Application.localizedString(R.string.updater_wrong_signature))
 		}
 	}
 

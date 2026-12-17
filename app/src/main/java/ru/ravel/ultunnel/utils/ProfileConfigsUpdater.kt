@@ -11,6 +11,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import ru.ravel.ultunnel.Application
+import ru.ravel.ultunnel.R
 import ru.ravel.ultunnel.bg.SubscriptionRefreshWorker
 import ru.ravel.ultunnel.database.Profile
 import ru.ravel.ultunnel.database.ProfileManager
@@ -37,16 +39,16 @@ object ProfileConfigsUpdater {
 	/** Обновление по кнопке: с сообщениями пользователю. */
 	suspend fun refreshProfiles(context: Context) {
 		if (Settings.accessKey.isBlank()) {
-			toast(context, "Укажите ключ доступа в настройках")
+			toast(context, Application.localizedString(R.string.profiles_updater_enter_key))
 			return
 		}
 		val result = runCatching { sync(context) }
 		result.onSuccess {
-			toast(context, if (it.changed) "Профили обновлены" else "Список серверов не изменился")
+			toast(context, Application.localizedString(if (it.changed) R.string.profiles_updater_updated else R.string.profiles_updater_unchanged))
 			SubscriptionRefreshWorker.schedule(context)
 		}.onFailure {
 			Log.e(TAG, "refreshProfiles", it)
-			toast(context, "Не удалось обновить профили: ${it.message ?: it.javaClass.simpleName}")
+			toast(context, Application.localizedString(R.string.profiles_updater_failed, it.message ?: it.javaClass.simpleName))
 		}
 	}
 
@@ -58,12 +60,12 @@ object ProfileConfigsUpdater {
 	 */
 	suspend fun sync(context: Context): SyncResult = withContext(Dispatchers.IO) {
 		val key = Settings.accessKey.trim()
-		if (key.isEmpty()) throw IOException("Не задан ключ доступа")
+		if (key.isEmpty()) throw IOException(Application.localizedString(R.string.profiles_updater_no_key))
 		val url = "https://admin.ultunnel.ru/api/v1/get-users-proxy-servers-singbox" +
 			"?secretKey=${URLEncoder.encode(key, "UTF-8")}&platform=android"
 		val fetched = fetchData(url)
 		// Пустой ответ не повод удалить все профили: скорее всего, это сбой на сервере.
-		if (fetched.isEmpty()) throw IOException("Сервер вернул пустой список серверов")
+		if (fetched.isEmpty()) throw IOException(Application.localizedString(R.string.profiles_updater_empty_list))
 		mutex.withLock { apply(context, fetched) }
 	}
 
@@ -147,14 +149,14 @@ object ProfileConfigsUpdater {
 			connection.connectTimeout = 10_000
 			connection.readTimeout = 15_000
 			val code = connection.responseCode
-			if (code != HttpURLConnection.HTTP_OK) throw IOException("Сервер ответил HTTP $code")
+			if (code != HttpURLConnection.HTTP_OK) throw IOException(Application.localizedString(R.string.profiles_updater_http_error, code))
 			val content = connection.inputStream.bufferedReader().readText()
 			val jsonElement = try {
 				JsonParser.parseString(content)
 			} catch (e: Exception) {
-				throw IOException("Некорректный ответ сервера")
+				throw IOException(Application.localizedString(R.string.profiles_updater_invalid_response))
 			}
-			if (!jsonElement.isJsonArray) throw IOException("Некорректный ответ сервера")
+			if (!jsonElement.isJsonArray) throw IOException(Application.localizedString(R.string.profiles_updater_invalid_response))
 			return jsonElement.asJsonArray.flatMap { configWithServerName ->
 				val json = gson.fromJson(configWithServerName, ConfigWithServerName::class.java)
 				json.configs

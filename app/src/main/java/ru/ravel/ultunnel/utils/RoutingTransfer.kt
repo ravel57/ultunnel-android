@@ -72,29 +72,29 @@ object RoutingTransfer {
 		val root = try {
 			JSONObject(content)
 		} catch (e: Exception) {
-			throw IllegalArgumentException("Файл повреждён или это не JSON")
+			throw IllegalArgumentException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.routing_transfer_invalid_json))
 		}
-		require(root.optString("format") == FORMAT) { "Это не файл настроек маршрутизации ULtunnel" }
+		require(root.optString("format") == FORMAT) { ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.routing_transfer_wrong_format) }
 		val version = root.optInt("version", 0)
-		require(version in 1..VERSION) { "Неподдерживаемая версия файла: $version" }
+		require(version in 1..VERSION) { ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.routing_transfer_unsupported_version, version) }
 
 		var next = state
 		root.flag("bypassLan")?.let { next = next.copy(bypassLan = it) }
 		root.opt("splitRouting")?.let { value ->
-			val split = value as? JSONObject ?: throw IllegalArgumentException("Некорректный блок splitRouting")
+			val split = value as? JSONObject ?: throw IllegalArgumentException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.routing_transfer_invalid_split))
 			split.flag("enabled")?.let { next = next.copy(domainSplit = it) }
 			split.domains("proxyDomains")?.let { next = next.copy(proxyDomains = it) }
 			split.domains("bypassDomains")?.let { next = next.copy(directDomains = it) }
 		}
 		root.opt("androidPerApp")?.let { value ->
-			val perApp = value as? JSONObject ?: throw IllegalArgumentException("Некорректный блок androidPerApp")
+			val perApp = value as? JSONObject ?: throw IllegalArgumentException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.routing_transfer_invalid_per_app))
 			perApp.flag("enabled")?.let { next = next.copy(perAppEnabled = it) }
 			if (perApp.has("mode")) {
 				next = next.copy(
 					perAppMode = when (perApp.optString("mode")) {
 						"include" -> Settings.PER_APP_PROXY_INCLUDE
 						"exclude" -> Settings.PER_APP_PROXY_EXCLUDE
-						else -> throw IllegalArgumentException("mode должен быть include или exclude")
+						else -> throw IllegalArgumentException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.routing_transfer_invalid_mode))
 					},
 				)
 			}
@@ -105,14 +105,14 @@ object RoutingTransfer {
 
 	private fun JSONObject.flag(key: String): Boolean? {
 		if (!has(key)) return null
-		return opt(key) as? Boolean ?: throw IllegalArgumentException("$key должен быть true/false")
+		return opt(key) as? Boolean ?: throw IllegalArgumentException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.routing_transfer_expected_bool, key))
 	}
 
 	private fun JSONObject.strings(key: String): List<String>? {
 		if (!has(key)) return null
-		val array = opt(key) as? JSONArray ?: throw IllegalArgumentException("$key должен быть списком")
+		val array = opt(key) as? JSONArray ?: throw IllegalArgumentException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.routing_transfer_expected_list, key))
 		return (0 until array.length()).map {
-			array.opt(it) as? String ?: throw IllegalArgumentException("$key должен содержать строки")
+			array.opt(it) as? String ?: throw IllegalArgumentException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.routing_transfer_expected_strings, key))
 		}.map { it.trim() }.filter { it.isNotEmpty() }
 	}
 

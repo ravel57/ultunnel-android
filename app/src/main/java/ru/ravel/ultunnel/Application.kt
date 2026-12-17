@@ -10,7 +10,9 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
 import android.util.Log
+import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.SetupOptions
@@ -171,6 +173,15 @@ class Application : Application() {
 		val notificationManager by lazy { application.getSystemService<NotificationManager>()!! }
 		val wifiManager by lazy { application.getSystemService<WifiManager>()!! }
 		val clipboard by lazy { application.getSystemService<ClipboardManager>()!! }
+
+		fun localizedString(@StringRes resId: Int, vararg formatArgs: Any): String {
+			val localizedContext = ContextCompat.getContextForLanguage(application)
+			return if (formatArgs.isEmpty()) {
+				localizedContext.getString(resId)
+			} else {
+				localizedContext.getString(resId, *formatArgs)
+			}
+		}
 	}
 
 }

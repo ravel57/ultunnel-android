@@ -87,7 +87,7 @@ object ServerSpeedTester {
 					org = json.optString("org").takeIf { it.isNotBlank() },
 				)
 			}
-			errors.add("ipinfo.io: пустой IP")
+			errors.add(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.speedtest_ipinfo_empty))
 		} catch (e: CancellationException) {
 			throw e
 		} catch (e: Exception) {
@@ -96,7 +96,7 @@ object ServerSpeedTester {
 		try {
 			val ip = httpGetText(port, "https://api.ipify.org").trim()
 			if (InetAddresses.isInetAddress(ip)) return ExitInfo(ip, null, null, null)
-			errors.add("ipify: пустой IP")
+			errors.add(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.speedtest_ipify_empty))
 		} catch (e: CancellationException) {
 			throw e
 		} catch (e: Exception) {
@@ -122,12 +122,12 @@ object ServerSpeedTester {
 				return measurePingWith(port, url)
 			} catch (e: CancellationException) {
 				currentCoroutineContext().ensureActive()
-				lastError = IOException("нет ответа за ${PING_TIMEOUT_MS / 1000} с")
+				lastError = IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.speedtest_ping_timeout, PING_TIMEOUT_MS / 1000))
 			} catch (e: Exception) {
 				lastError = e
 			}
 		}
-		throw lastError ?: IOException("пинг не удался")
+		throw lastError ?: IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.speedtest_ping_failed))
 	}
 
 	private suspend fun measurePingWith(port: Int, url: String): PingResult = withContext(Dispatchers.IO) {
@@ -178,13 +178,13 @@ object ServerSpeedTester {
 		onProgress: (Direction, Double) -> Unit,
 	): SpeedResult {
 		val download = runIperf(port, sessionUrl, true, IPERF_DURATION_SECONDS, IPERF_STREAMS) { onProgress(Direction.Download, it) }
-		if (download.bytes <= 0) throw IOException("iperf3: данные не получены")
+		if (download.bytes <= 0) throw IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.speedtest_no_data))
 		val upload = try {
 			runIperf(port, sessionUrl, false, IPERF_DURATION_SECONDS, IPERF_STREAMS) { onProgress(Direction.Upload, it) }
 		} catch (e: CancellationException) {
 			throw e
 		} catch (e: Exception) {
-			return SpeedResult(download.mbps, null, e.message ?: "Замер отдачи не удался")
+			return SpeedResult(download.mbps, null, e.message ?: ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.speedtest_upload_failed))
 		}
 		return SpeedResult(download.mbps, upload.mbps)
 	}
@@ -204,7 +204,7 @@ object ServerSpeedTester {
 		val requestedAt = System.nanoTime()
 		val session = openSession(port, sessionUrl)
 		val remainingMs = session.expiresInSeconds * 1000L - (System.nanoTime() - requestedAt) / 1_000_000
-		if (remainingMs <= 0) throw IOException("Сессия iperf3 истекла")
+		if (remainingMs <= 0) throw IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.speedtest_session_expired))
 		val target = if (InetAddresses.isInetAddress(session.host)) {
 			InetSocketAddress(InetAddress.getByName(session.host), session.port)
 		} else {
@@ -221,33 +221,48 @@ object ServerSpeedTester {
 
 	private data class IperfSession(val host: String, val port: Int, val expiresInSeconds: Int)
 
-	private suspend fun openSession(port: Int, sessionUrl: String): IperfSession =
-		withHttp(port, sessionUrl, HTTP_TIMEOUT_MS) { connection ->
-			connection.requestMethod = "POST"
-			connection.doOutput = true
-			connection.setFixedLengthStreamingMode(0)
-			connection.instanceFollowRedirects = false
-			connection.setRequestProperty("Accept", "application/json")
-			connection.outputStream.use { }
-			val code = connection.responseCode
-			val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
-				?.bufferedReader()?.use { it.readText() }.orEmpty()
-			val json = runCatching { JSONObject(body) }.getOrNull()
-			if (code != 200) {
-				val message = json?.optString("error")?.takeIf { it.isNotBlank() } ?: "HTTP $code"
-				val retry = if (code == 429) connection.getHeaderField("Retry-After")?.toIntOrNull()?.takeIf { it > 0 } else null
-				throw IOException("Сессия iperf3: $message" + (retry?.let { "; повторите через $it с" } ?: ""))
+	private suspend fun openSession(port: Int, sessionUrl: String): IperfSession {
+		for (attempt in 0 until 2) {
+			var retryWaitSeconds: Int? = null
+			val result = withHttp(port, sessionUrl, HTTP_TIMEOUT_MS) { connection ->
+				connection.requestMethod = "POST"
+				connection.doOutput = true
+				connection.setFixedLengthStreamingMode(0)
+				connection.instanceFollowRedirects = false
+				connection.setRequestProperty("Accept", "application/json")
+				connection.outputStream.use { }
+				val code = connection.responseCode
+				val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
+					?.bufferedReader()?.use { it.readText() }.orEmpty()
+				val json = runCatching { JSONObject(body) }.getOrNull()
+				if (code == 429 && attempt == 0) {
+					val retry = connection.getHeaderField("Retry-After")?.toIntOrNull()?.takeIf { it > 0 }
+					retryWaitSeconds = (retry ?: 2).coerceIn(1, 5)
+					return@withHttp null
+				}
+				if (code != 200) {
+					val message = json?.optString("error")?.takeIf { it.isNotBlank() } ?: "HTTP $code"
+					val retry = if (code == 429) connection.getHeaderField("Retry-After")?.toIntOrNull()?.takeIf { it > 0 } else null
+					throw IOException(
+						ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.speedtest_session_error, message) +
+							(retry?.let { ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.speedtest_session_retry, it) } ?: ""),
+					)
+				}
+				val host = json?.optString("host").orEmpty()
+				val targetPort = json?.optDouble("port", Double.NaN) ?: Double.NaN
+				val expires = json?.optDouble("expiresInSeconds", Double.NaN) ?: Double.NaN
+				if (host.isBlank() || host.any { it.isWhitespace() || it in "/?#@[]" } ||
+					targetPort !in 1.0..65535.0 || targetPort % 1.0 != 0.0 ||
+					!expires.isFinite() || expires < 1 || expires > Int.MAX_VALUE || expires % 1.0 != 0.0) {
+					throw IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.speedtest_invalid_api_response))
+				}
+				IperfSession(host, targetPort.toInt(), expires.toInt())
 			}
-			val host = json?.optString("host").orEmpty()
-			val targetPort = json?.optDouble("port", Double.NaN) ?: Double.NaN
-			val expires = json?.optDouble("expiresInSeconds", Double.NaN) ?: Double.NaN
-			if (host.isBlank() || host.any { it.isWhitespace() || it in "/?#@[]" } ||
-				targetPort !in 1.0..65535.0 || targetPort % 1.0 != 0.0 ||
-				!expires.isFinite() || expires < 1 || expires > Int.MAX_VALUE || expires % 1.0 != 0.0) {
-				throw IOException("Некорректный ответ API сессии iperf3")
-			}
-			IperfSession(host, targetPort.toInt(), expires.toInt())
+			if (result != null) return result
+			kotlinx.coroutines.delay((retryWaitSeconds ?: 2) * 1000L)
 		}
+		throw IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.iperf_server_busy))
+	}
 
 	// endregion
 

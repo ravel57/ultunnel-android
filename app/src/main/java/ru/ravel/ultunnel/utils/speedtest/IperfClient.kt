@@ -38,7 +38,7 @@ class IperfClient(
 	)
 
 	/** Сервер уже обслуживает другого клиента («server is busy»). */
-	class BusyException : IOException("iperf3-сервер занят другим тестом")
+	class BusyException : IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.iperf_server_busy))
 
 	/**
 	 * @param reverse true — загрузка (сервер → клиент), false — отдача (клиент → сервер).
@@ -96,7 +96,7 @@ class IperfClient(
 				val state = try {
 					input.readByte().toInt()
 				} catch (e: EOFException) {
-					throw IOException("iperf3-сервер закрыл соединение", e)
+					throw IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.iperf_connection_closed), e)
 				}
 				when (state) {
 					PARAM_EXCHANGE -> writeJson(output, parameters(reverse, durationSeconds, streams))
@@ -115,7 +115,7 @@ class IperfClient(
 					TEST_START -> Unit
 
 					TEST_RUNNING -> {
-						if (dataSockets.size != streams) throw IOException("iperf3: потоки данных не созданы")
+						if (dataSockets.size != streams) throw IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.iperf_no_data_streams))
 						val startNs = System.nanoTime()
 						dataSockets.forEachIndexed { index, socket ->
 							startWorker(socket, reverse, counters[index], stop)
@@ -127,7 +127,7 @@ class IperfClient(
 						while (System.nanoTime() < endNs) {
 							Thread.sleep(PROGRESS_INTERVAL_MS)
 							// Сокеты закрываются при отмене — прекращаем ждать.
-							if (control.isClosed) throw IOException("iperf3: тест прерван")
+							if (control.isClosed) throw IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.iperf_test_aborted))
 							val now = System.nanoTime()
 							val total = counters.sumOf { it.get() }
 							val dt = (now - lastNs) / 1e9
@@ -159,10 +159,10 @@ class IperfClient(
 
 					SERVER_ERROR -> {
 						val code = runCatching { input.readInt() }.getOrDefault(0)
-						throw IOException("ошибка iperf3-сервера (код $code)")
+						throw IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.iperf_server_error_code, code))
 					}
 
-					SERVER_TERMINATE -> throw IOException("iperf3-сервер прервал тест")
+					SERVER_TERMINATE -> throw IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.iperf_server_terminated))
 
 					// Прочие состояния (STREAM_*, IPERF_START) клиенту не важны.
 					else -> Unit
@@ -177,7 +177,7 @@ class IperfClient(
 			throw e
 		}
 
-		if (elapsedSeconds <= 0.0) throw IOException("iperf3: тест не был запущен")
+		if (elapsedSeconds <= 0.0) throw IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.iperf_test_not_started))
 
 		return if (reverse) {
 			Result(clientBytes * 8 / elapsedSeconds / 1e6, clientBytes, elapsedSeconds, null)
@@ -281,7 +281,7 @@ class IperfClient(
 
 	private fun readJson(input: DataInputStream): JSONObject {
 		val size = input.readInt()
-		if (size !in 1..MAX_JSON_SIZE) throw IOException("iperf3: некорректный размер JSON ($size)")
+		if (size !in 1..MAX_JSON_SIZE) throw IOException(ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.iperf_invalid_json_size, size))
 		val bytes = ByteArray(size)
 		input.readFully(bytes)
 		return JSONObject(String(bytes, Charsets.UTF_8))
