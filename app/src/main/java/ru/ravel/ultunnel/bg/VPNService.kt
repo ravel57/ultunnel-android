@@ -52,7 +52,7 @@ class VPNService :
 	}
 
 	override fun autoDetectInterfaceControl(fd: Int) {
-		protect(fd)
+		check(protect(fd)) { "Android VPN could not protect socket" }
 	}
 
 	var systemProxyAvailable = false
