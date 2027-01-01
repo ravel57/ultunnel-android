@@ -11,26 +11,21 @@ import java.util.zip.ZipOutputStream
 
 class OlcrtcDocumentClientTest {
 
-    private fun olcrtcConfig(room: String): String = JSONObject(
-        """
-        {
-          "inbounds": [{ "type": "tun", "tag": "tun-in" }],
-          "outbounds": [
-            {
-              "type": "olcrtc",
-              "tag": "proxy",
-              "room": "$room",
-              "provider": "mts",
-              "transport": "datachannel",
-              "key": "${"a1".repeat(32)}",
-              "udp": false
-            },
-            { "type": "direct", "tag": "direct" }
-          ],
-          "route": { "final": "proxy" }
-        }
-        """.trimIndent(),
-    ).toString()
+    private fun olcrtcConfig(room: String?, provider: String = "mtslink"): String {
+        val outbound = JSONObject()
+            .put("type", "olcrtc")
+            .put("tag", "proxy")
+            .put("provider", provider)
+            .put("transport", "vp8channel")
+            .put("key", "a1".repeat(32))
+            .put("udp", false)
+        if (room != null) outbound.put("room", room)
+        return JSONObject()
+            .put("inbounds", org.json.JSONArray().put(JSONObject().put("type", "tun").put("tag", "tun-in")))
+            .put("outbounds", org.json.JSONArray().put(outbound).put(JSONObject().put("type", "direct").put("tag", "direct")))
+            .put("route", JSONObject().put("final", "proxy"))
+            .toString()
+    }
 
     private fun vlessConfig(): String = JSONObject(
         """
@@ -180,5 +175,62 @@ class OlcrtcDocumentClientTest {
             .getJSONObject(0)
             .getString("room")
         assertEquals("https://my.mts-link.ru/j/198196543/30776853270?ice=udp", updatedRoom)
+    }
+
+    @Test
+    fun appendsIceUdpAutomaticallyOnlyForMtslinkWhenMissing() {
+        assertEquals(
+            "https://my.mts-link.ru/j/198196543/30776853270?ice=udp",
+            OlcrtcDocumentClient.normalizeRoomForProvider("https://my.mts-link.ru/j/198196543/30776853270", "mtslink"),
+        )
+        assertEquals(
+            "https://my.mts-link.ru/j/198196543/30776853270?x=1&ice=udp",
+            OlcrtcDocumentClient.normalizeRoomForProvider("https://my.mts-link.ru/j/198196543/30776853270?x=1", "MTSLINK"),
+        )
+        assertEquals(
+            "https://my.mts-link.ru/j/198196543/30776853270?ice=tcp",
+            OlcrtcDocumentClient.normalizeRoomForProvider("https://my.mts-link.ru/j/198196543/30776853270?ice=tcp", "mtslink"),
+        )
+        assertEquals(
+            "https://my.mts-link.ru/j/198196543/30776853270?ice=both",
+            OlcrtcDocumentClient.normalizeRoomForProvider("https://my.mts-link.ru/j/198196543/30776853270?ice=both", "mtslink"),
+        )
+        assertEquals(
+            "https://my.mts-link.ru/j/198196543/30776853270?x=1&ice=udp",
+            OlcrtcDocumentClient.normalizeRoomForProvider("https://my.mts-link.ru/j/198196543/30776853270?x=1&ice=udp", "mtslink"),
+        )
+        assertEquals(
+            "https://meet.example.org/room-42",
+            OlcrtcDocumentClient.normalizeRoomForProvider("https://meet.example.org/room-42", "jitsi"),
+        )
+
+        val updatedMts = OlcrtcDocumentClient.applyRoomIfOlcrtc(
+            olcrtcConfig(room = null, provider = "mtslink"),
+            "https://my.mts-link.ru/j/198196543/30776853270",
+        )!!
+        assertEquals(
+            "https://my.mts-link.ru/j/198196543/30776853270?ice=udp",
+            JSONObject(updatedMts).getJSONArray("outbounds").getJSONObject(0).getString("room"),
+        )
+
+        val updatedJitsi = OlcrtcDocumentClient.applyRoomIfOlcrtc(
+            olcrtcConfig(room = null, provider = "jitsi"),
+            "https://meet.example.org/room-42",
+        )!!
+        assertEquals(
+            "https://meet.example.org/room-42",
+            JSONObject(updatedJitsi).getJSONArray("outbounds").getJSONObject(0).getString("room"),
+        )
+    }
+
+    @Test
+    fun preservesCachedRoomWhenServerHidesRoomAndDocFetchFailed() {
+        val incomingWithoutRoom = olcrtcConfig(room = null, provider = "mtslink")
+        val existingWithRoom = olcrtcConfig(room = "https://my.mts-link.ru/j/198196543/30776853270", provider = "mtslink")
+        val preserved = OlcrtcDocumentClient.preserveRoomIfMissing(incomingWithoutRoom, existingWithRoom)
+        assertEquals(
+            "https://my.mts-link.ru/j/198196543/30776853270?ice=udp",
+            JSONObject(preserved).getJSONArray("outbounds").getJSONObject(0).getString("room"),
+        )
     }
 }

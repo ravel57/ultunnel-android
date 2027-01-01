@@ -1,6 +1,7 @@
 package ru.ravel.ultunnel.compose.screen.settings
 
 import androidx.compose.material.icons.outlined.AltRoute
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.SystemUpdate
 import ru.ravel.ultunnel.update.UltunnelUpdater
@@ -24,8 +25,6 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FilterAlt
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -56,7 +55,6 @@ import ru.ravel.ultunnel.database.Settings
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import kotlinx.coroutines.launch
 import ru.ravel.ultunnel.compose.navigation.Screen
-import ru.ravel.ultunnel.utils.DeviceLicense
 import ru.ravel.ultunnel.utils.ProfileConfigsUpdater
 
 
@@ -75,62 +73,6 @@ fun SettingsScreen(navController: NavController, showStartFab: Boolean = false) 
 	var accessKey by remember { mutableStateOf(Settings.accessKey) }
 	var refreshingProfiles by remember { mutableStateOf(false) }
 	val appUpdate by UltunnelUpdater.state.collectAsState()
-	var licenseOpen by remember { mutableStateOf(false) }
-	var license by remember { mutableStateOf<DeviceLicense.Status?>(null) }
-	var licenseError by remember { mutableStateOf<String?>(null) }
-	var licenseBusy by remember { mutableStateOf(false) }
-	var revokeDevice by remember { mutableStateOf<DeviceLicense.Device?>(null) }
-
-	fun loadLicense(revoke: String? = null) {
-		val key = accessKey.trim()
-		if (key.isEmpty() || licenseBusy) return
-		licenseBusy = true
-		licenseError = null
-		scope.launch {
-			runCatching { DeviceLicense.status(context, key, revoke) }
-				.onSuccess { license = it }
-				.onFailure { licenseError = it.message }
-			licenseBusy = false
-		}
-	}
-
-	if (licenseOpen) {
-		AlertDialog(
-			onDismissRequest = { licenseOpen = false },
-			title = { Text(stringResource(R.string.license_title)) },
-			text = {
-				Column(Modifier.verticalScroll(rememberScrollState())) {
-					val status = license
-					if (status != null) {
-						Text(stringResource(R.string.license_count, status.used, status.limit))
-						status.devices.forEach { device ->
-							ListItem(
-								headlineContent = { Text(device.platform) },
-								supportingContent = { Text(if (device.current) stringResource(R.string.license_current) else device.activatedAt.take(10)) },
-								trailingContent = {
-									TextButton(enabled = !licenseBusy && status.devices.any { it.current }, onClick = { revokeDevice = device }) {
-										Text(stringResource(if (device.revocationPending) R.string.license_pending else R.string.license_revoke))
-									}
-								},
-							)
-						}
-					}
-					if (licenseBusy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
-					if (accessKey.isBlank()) Text(stringResource(R.string.profiles_updater_enter_key))
-					licenseError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-				}
-			},
-			confirmButton = { TextButton(onClick = { licenseOpen = false }) { Text(stringResource(android.R.string.ok)) } },
-		)
-	}
-	revokeDevice?.let { device ->
-		AlertDialog(
-			onDismissRequest = { revokeDevice = null },
-			title = { Text(stringResource(R.string.license_revoke_confirm)) },
-			confirmButton = { TextButton(onClick = { revokeDevice = null; loadLicense(device.id) }) { Text(stringResource(R.string.license_revoke)) } },
-			dismissButton = { TextButton(onClick = { revokeDevice = null }) { Text(stringResource(android.R.string.cancel)) } },
-		)
-	}
 
 	val scaffoldPadding = LocalScaffoldPadding.current
 	val bottomPadding = if (showStartFab) 140.dp else 8.dp
@@ -198,13 +140,20 @@ fun SettingsScreen(navController: NavController, showStartFab: Boolean = false) 
 				}
 
 				ListItem(
-					headlineContent = { Text(stringResource(R.string.license_title)) },
-					modifier = Modifier.clickable {
-						license = null
-						licenseError = null
-						licenseOpen = true
-						loadLicense()
+					headlineContent = {
+						Text(
+							stringResource(R.string.license_title),
+							style = MaterialTheme.typography.bodyLarge,
+						)
 					},
+					leadingContent = {
+						Icon(
+							imageVector = Icons.Outlined.Devices,
+							contentDescription = null,
+							tint = MaterialTheme.colorScheme.primary,
+						)
+					},
+					modifier = Modifier.clickable { navController.navigate("settings/license") },
 					colors = ListItemDefaults.colors(containerColor = Color.Transparent),
 				)
 

@@ -157,7 +157,9 @@ object ProfileConfigsUpdater {
 			if (match != null) {
 				unused.remove(match)
 				val file = File(match.typed.path)
-				val contentChanged = runCatching { file.readText() }.getOrNull() != config.content
+				val existingContent = runCatching { file.readText() }.getOrNull()
+				val nextContent = OlcrtcDocumentClient.preserveRoomIfMissing(config.content, existingContent)
+				val contentChanged = existingContent != nextContent
 				val subscriptionUrl = config.subscriptionUrl.orEmpty()
 				val speedtestUrl = config.speedtestBaseUrl.orEmpty()
 				val olcrtcDocUrl = config.olcrtcDocUrl.orEmpty()
@@ -167,7 +169,7 @@ object ProfileConfigsUpdater {
 					match.userOrder != index.toLong()
 				if (contentChanged) {
 					file.parentFile?.mkdirs()
-					file.writeText(config.content)
+					file.writeText(nextContent)
 					if (match.id == previousSelected) selectedContentChanged = true
 				}
 				if (contentChanged || metaChanged) {
@@ -236,8 +238,13 @@ object ProfileConfigsUpdater {
 				.map { cfgJson ->
 					val normalized = MobileProfileConfig.normalize(org.json.JSONObject(cfgJson.toString()))
 					val protocol = MobileProfileConfig.protocol(normalized)
+					val contentStr = if (protocol == "olcrtc") {
+						OlcrtcDocumentClient.ensureIceHintIfOlcrtc(normalized.toString())
+					} else {
+						normalized.toString()
+					}
 					ConfigFileFromServer(
-						content = normalized.toString(),
+						content = contentStr,
 						name = "${json.server}-$protocol",
 						subscriptionUrl = json.subscriptionUrl,
 						speedtestBaseUrl = json.speedtestBaseUrl,

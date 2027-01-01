@@ -42,6 +42,7 @@ import ru.ravel.ultunnel.compose.screen.settings.TailscaleGhosttyConfigEditorScr
 import ru.ravel.ultunnel.compose.screen.settings.TailscaleTerminalConfigScreen
 import ru.ravel.ultunnel.compose.screen.settings.TailscaleThemePickerScreen
 import ru.ravel.ultunnel.compose.screen.tools.CrashReportDetailScreen
+import ru.ravel.ultunnel.compose.screen.settings.LicenseScreen
 import ru.ravel.ultunnel.compose.screen.tools.CrashReportFileContentScreen
 import ru.ravel.ultunnel.compose.screen.tools.CrashReportListScreen
 import ru.ravel.ultunnel.compose.screen.tools.CrashReportMetadataScreen
@@ -671,6 +672,16 @@ fun NavHost(
             popExitTransition = slideOutToRight,
         ) {
             AppUpdateScreen(navController = navController)
+        }
+
+        composable(
+            route = "settings/license",
+            enterTransition = slideInFromRight,
+            exitTransition = slideOutToLeft,
+            popEnterTransition = slideInFromLeft,
+            popExitTransition = slideOutToRight,
+        ) {
+            LicenseScreen(navController = navController)
         }
 
         composable(

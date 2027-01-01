@@ -66,26 +66,34 @@ object OlcrtcDocumentClient {
 
 	/**
 	 * Обновляет комнату в одном профиле из Яндекс.Документа, если (и только если) это профиль olcRTC
-	 * с заданной ссылкой на документ. Ошибки сети/парсинга не прерывают запуск — остаётся текущая комната.
+	 * с заданной ссылкой на документ. Также гарантирует `?ice=udp` для провайдера `mtslink`.
+	 * Ошибки сети/парсинга не прерывают запуск — остаётся текущая комната.
 	 */
 	suspend fun refreshProfile(profile: Profile, network: Network? = null): Boolean {
-		val docUrl = profile.typed.olcrtcDocURL.trim()
-		if (docUrl.isEmpty()) return false
 		return withContext(Dispatchers.IO) {
 			val file = File(profile.typed.path)
 			val raw = runCatching { file.readText() }.getOrNull() ?: return@withContext false
 			if (!MobileProfileConfig.isOlcrtc(raw)) return@withContext false
-			val room = withTimeoutOrNull(SINGLE_TIMEOUT_MS.milliseconds) {
-				try {
-					fetchRoom(docUrl, network)
-				} catch (e: CancellationException) {
-					throw e
-				} catch (e: Exception) {
-					Log.w(TAG, "Failed to read olcRTC document for ${profile.name}: ${e.message}")
-					null
+			val docUrl = profile.typed.olcrtcDocURL.trim()
+			val room = if (docUrl.isNotEmpty()) {
+				withTimeoutOrNull(SINGLE_TIMEOUT_MS.milliseconds) {
+					try {
+						fetchRoom(docUrl, network)
+					} catch (e: CancellationException) {
+						throw e
+					} catch (e: Exception) {
+						Log.w(TAG, "Failed to read olcRTC document for ${profile.name}: ${e.message}")
+						null
+					}
 				}
+			} else {
+				null
+			}
+			val updated = if (room != null) {
+				applyRoomIfOlcrtc(raw, room)
+			} else {
+				ensureIceHintIfOlcrtc(raw)
 			} ?: return@withContext false
-			val updated = applyRoomIfOlcrtc(raw, room) ?: return@withContext false
 			if (updated == raw) return@withContext false
 			file.writeText(updated)
 			true
@@ -94,28 +102,32 @@ object OlcrtcDocumentClient {
 
 	/**
 	 * Параллельно обновляет комнаты из Яндекс.Документов только для olcRTC-профилей из списка.
-	 * Все остальные протоколы игнорируются.
+	 * Все остальные протоколы игнорируются. Также гарантирует `?ice=udp` для `mtslink`.
 	 */
 	suspend fun refreshProfiles(profiles: List<Profile>, network: Network? = null): Int {
 		val targets = profiles.mapNotNull { profile ->
-			val docUrl = profile.typed.olcrtcDocURL.trim()
-			if (docUrl.isEmpty()) return@mapNotNull null
 			val file = File(profile.typed.path)
 			val raw = runCatching { file.readText() }.getOrNull() ?: return@mapNotNull null
 			if (!MobileProfileConfig.isOlcrtc(raw)) return@mapNotNull null
-			Triple(profile, file, docUrl to raw)
+			Triple(profile, file, profile.typed.olcrtcDocURL.trim() to raw)
 		}
 		if (targets.isEmpty()) return 0
 
-		val roomsByUrl = fetchRoomsByUrl(targets.map { it.third.first }.distinct(), network)
-		if (roomsByUrl.isEmpty()) return 0
+		val roomsByUrl = fetchRoomsByUrl(
+			targets.map { it.third.first }.filter { it.isNotEmpty() }.distinct(),
+			network,
+		)
 
 		var updatedCount = 0
 		withContext(Dispatchers.IO) {
 			for ((_, file, pair) in targets) {
 				val (docUrl, raw) = pair
-				val room = roomsByUrl[docUrl] ?: continue
-				val updated = applyRoomIfOlcrtc(raw, room) ?: continue
+				val room = if (docUrl.isNotEmpty()) roomsByUrl[docUrl] else null
+				val updated = if (room != null) {
+					applyRoomIfOlcrtc(raw, room)
+				} else {
+					ensureIceHintIfOlcrtc(raw)
+				} ?: continue
 				if (updated != raw) {
 					file.writeText(updated)
 					updatedCount++
@@ -154,7 +166,34 @@ object OlcrtcDocumentClient {
 	}
 
 	/**
+	 * Для провайдера `mtslink` автоматически добавляет `?ice=udp` (или `&ice=udp`),
+	 * если в ссылке комнаты ещё не указан параметр `ice=...`.
+	 * Для всех остальных провайдеров возвращает ссылку без изменений.
+	 */
+	internal fun normalizeRoomForProvider(room: String, provider: String?): String {
+		val trimmed = room.trim()
+		if (trimmed.isEmpty() || !provider.orEmpty().trim().equals("mtslink", ignoreCase = true)) {
+			return trimmed
+		}
+		val hashIndex = trimmed.indexOf('#')
+		val base = if (hashIndex >= 0) trimmed.substring(0, hashIndex) else trimmed
+		val fragment = if (hashIndex >= 0) trimmed.substring(hashIndex) else ""
+		val queryIndex = base.indexOf('?')
+		if (queryIndex >= 0) {
+			val query = base.substring(queryIndex + 1)
+			val hasIceParam = query.split('&').any { param ->
+				param.startsWith("ice=", ignoreCase = true)
+			}
+			if (hasIceParam) return trimmed
+			val sep = if (base.endsWith("?") || base.endsWith("&")) "" else "&"
+			return "$base${sep}ice=udp$fragment"
+		}
+		return "$base?ice=udp$fragment"
+	}
+
+	/**
 	 * Подставляет [room] только в outbound типа `olcrtc` и только если основной протокол профиля — `olcrtc`.
+	 * Для `mtslink` автоматически добавляет `?ice=udp`, если параметр `ice=` отсутствует.
 	 * Для любых других протоколов возвращает null.
 	 */
 	internal fun applyRoomIfOlcrtc(configJson: String, room: String): String? {
@@ -167,11 +206,63 @@ object OlcrtcDocumentClient {
 		for (i in 0 until outbounds.length()) {
 			val outbound = outbounds.optJSONObject(i) ?: continue
 			if (outbound.optString("type") == "olcrtc") {
-				outbound.put("room", normalizedRoom)
+				val provider = outbound.optString("provider")
+				outbound.put("room", normalizeRoomForProvider(normalizedRoom, provider))
 				matched = true
 			}
 		}
 		return if (matched) root.toString() else null
+	}
+
+	/**
+	 * Применяет нормализацию `?ice=udp` к уже записанной комнате `olcrtc` (только для `mtslink`).
+	 * Возвращает исходную строку без изменений, если профиль не `olcrtc` или менять нечего.
+	 */
+	internal fun ensureIceHintIfOlcrtc(configJson: String): String {
+		val root = runCatching { JSONObject(configJson) }.getOrNull() ?: return configJson
+		if (!MobileProfileConfig.isOlcrtc(root)) return configJson
+		val outbounds = root.optJSONArray("outbounds") ?: return configJson
+		var changed = false
+		for (i in 0 until outbounds.length()) {
+			val outbound = outbounds.optJSONObject(i) ?: continue
+			if (outbound.optString("type") == "olcrtc") {
+				val current = outbound.optString("room").trim()
+				if (current.isNotEmpty() && current.none(Char::isWhitespace)) {
+					val normalized = normalizeRoomForProvider(current, outbound.optString("provider"))
+					if (normalized != outbound.optString("room")) {
+						outbound.put("room", normalized)
+						changed = true
+					}
+				}
+			}
+		}
+		return if (changed) root.toString() else configJson
+	}
+
+	internal fun extractOlcrtcRoom(configJson: String?): String? {
+		if (configJson.isNullOrBlank()) return null
+		val root = runCatching { JSONObject(configJson) }.getOrNull() ?: return null
+		if (!MobileProfileConfig.isOlcrtc(root)) return null
+		val outbounds = root.optJSONArray("outbounds") ?: return null
+		for (i in 0 until outbounds.length()) {
+			val outbound = outbounds.optJSONObject(i) ?: continue
+			if (outbound.optString("type") == "olcrtc") {
+				val room = outbound.optString("room").trim()
+				if (room.isNotEmpty() && room.none(Char::isWhitespace)) return room
+			}
+		}
+		return null
+	}
+
+	/**
+	 * Если сервер скрыл `room`, а Яндекс.Документ временно недоступен при обновлении профилей,
+	 * сохраняет ранее кэшированную комнату из локального профиля (с нормализацией `?ice=udp`).
+	 */
+	internal fun preserveRoomIfMissing(incomingJson: String, existingJson: String?): String {
+		val normalizedIncoming = ensureIceHintIfOlcrtc(incomingJson)
+		if (extractOlcrtcRoom(normalizedIncoming) != null) return normalizedIncoming
+		val previousRoom = extractOlcrtcRoom(existingJson) ?: return normalizedIncoming
+		return applyRoomIfOlcrtc(normalizedIncoming, previousRoom) ?: normalizedIncoming
 	}
 
 	internal fun extractRoom(bytes: ByteArray): String? {

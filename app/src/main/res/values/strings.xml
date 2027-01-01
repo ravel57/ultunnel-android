@@ -1036,6 +1036,7 @@
     <string name="welcome_continue_with_apps">Continue (%1$d)</string>
     <string name="welcome_skip">Skip</string>
     <string name="license_title">License</string>
+    <string name="license_activations">Activations</string>
     <string name="license_count">Activations: %1$d of %2$d</string>
     <string name="license_current">This device</string>
     <string name="license_revoke">Revoke</string>
@@ -1044,5 +1045,11 @@
     <string name="license_limit">All activation slots are in use. Revoke a device to free a slot.</string>
     <string name="license_revoked">VPN access for this device has been revoked.</string>
     <string name="license_unavailable">Device identity is unavailable.</string>
+    <string name="license_col_device">Device</string>
+    <string name="license_col_activated">Activated</string>
+    <string name="license_col_action">Action</string>
+    <string name="license_status_pending">Revoking</string>
+    <string name="license_empty">No active devices</string>
+    <string name="license_refresh">Refresh</string>
 </resources>
 

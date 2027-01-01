@@ -6,9 +6,14 @@ import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,21 +21,33 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONObject
 import ru.ravel.ultunnel.Application
 import ru.ravel.ultunnel.BuildConfig
 import ru.ravel.ultunnel.R
+import ru.ravel.ultunnel.bg.BoxService
+import ru.ravel.ultunnel.bg.ConnectionRecovery
+import ru.ravel.ultunnel.bg.DefaultNetworkMonitor
 import ru.ravel.ultunnel.bg.EventNotifier
 import ru.ravel.ultunnel.constant.Status
+import ru.ravel.ultunnel.database.Profile
+import ru.ravel.ultunnel.database.ProfileManager
 import ru.ravel.ultunnel.database.Settings
 import ru.ravel.ultunnel.utils.CheckServiceRunner
+import ru.ravel.ultunnel.utils.OlcrtcDocumentClient
+import ru.ravel.ultunnel.utils.ProfileCheckConfigBuilder
+import ru.ravel.ultunnel.utils.ProfileRanking
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.URL
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 
 /**
  * Обновление приложения с apk.ultunnel.ru — тот же сервер раздачи, что win/mac.ultunnel.ru
@@ -143,39 +160,225 @@ object UltunnelUpdater {
 		)
 	}
 
-	private fun open(url: String, timeoutMs: Int): HttpURLConnection {
-		val connection = URL(url).openConnection() as HttpURLConnection
-		connection.connectTimeout = 15_000
-		connection.readTimeout = timeoutMs
-		// сборку берём только с нашего хоста: перенаправление на чужой не выполняем
-		connection.instanceFollowRedirects = false
-		connection.setRequestProperty("User-Agent", "ultunnel-android/$currentVersion")
-		return connection
+	private const val MAX_FALLBACK_CANDIDATES = 6
+
+	internal class NonRetryableUpdateException(message: String, cause: Throwable? = null) : IOException(message, cause)
+
+	internal fun isRetryableViaTunnel(error: Throwable): Boolean =
+		error !is CancellationException && error !is NonRetryableUpdateException && error is IOException
+
+	private fun httpClient(proxyPort: Int?, connectTimeoutMs: Long, readTimeoutMs: Long): OkHttpClient =
+		OkHttpClient.Builder()
+			.proxy(
+				if (proxyPort != null) {
+					Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", proxyPort))
+				} else {
+					Proxy.NO_PROXY
+				},
+			)
+			.connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
+			.readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
+			// сборку берём только с нашего хоста: перенаправление на чужой не выполняем
+			.followRedirects(false)
+			.followSslRedirects(false)
+			.build()
+
+	private fun hasNetworkConnection(): Boolean = runCatching {
+		val cm = Application.connectivity
+		cm.allNetworks.any { network ->
+			val caps = cm.getNetworkCapabilities(network) ?: return@any false
+			caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+		}
+	}.getOrDefault(true)
+
+	private fun logW(message: String) {
+		runCatching { Log.w(TAG, message) }
 	}
 
-	/** Проверяет наличие новой версии. @return более новая сборка или null. */
+	private fun logI(message: String) {
+		runCatching { Log.i(TAG, message) }
+	}
+
+	internal suspend fun <T> executeWithTunnelFallback(
+		direct: suspend () -> T,
+		activeTunnelPortProvider: () -> Int? = { BoxService.activeTunnelProxyPort() },
+		viaProxyPort: suspend (Int) -> T,
+		viaTemporaryTunnel: suspend () -> T? = { runThroughTemporaryTunnel(viaProxyPort) },
+	): T {
+		val directError = try {
+			return direct()
+		} catch (e: CancellationException) {
+			throw e
+		} catch (e: Exception) {
+			if (!isRetryableViaTunnel(e)) throw e
+			e
+		}
+
+		val activePort = activeTunnelPortProvider()
+		if (activePort != null) {
+			logW("Direct update connection failed (${directError.message}); retrying via active VPN tunnel (127.0.0.1:$activePort)")
+			try {
+				return viaProxyPort(activePort)
+			} catch (e: CancellationException) {
+				throw e
+			} catch (e: Exception) {
+				if (!isRetryableViaTunnel(e)) throw e
+				logW("Update via active VPN tunnel failed (${e.message}); attempting temporary VPN tunnel fallback")
+			}
+		} else {
+			logW("Direct update connection failed (${directError.message}); attempting temporary VPN tunnel fallback")
+		}
+		val fallbackResult = try {
+			viaTemporaryTunnel()
+		} catch (e: CancellationException) {
+			throw e
+		} catch (e: Exception) {
+			if (!isRetryableViaTunnel(e)) throw e
+			logW("Temporary VPN tunnel fallback failed: ${e.message}")
+			null
+		}
+		return fallbackResult ?: throw directError
+	}
+
+	private suspend fun <T> runThroughTemporaryTunnel(operation: suspend (Int) -> T): T? {
+		if (!hasNetworkConnection()) return null
+		val allProfiles = runCatching { ProfileManager.list() }.getOrDefault(emptyList())
+		if (allProfiles.isEmpty()) return null
+
+		val selectedId = Settings.selectedProfile
+		val ranked = ProfileRanking.order(allProfiles, ProfileRanking.names()) { it.name }
+		val candidates = ranked
+			.sortedBy { it.id != selectedId }
+			.take(MAX_FALLBACK_CANDIDATES)
+		if (candidates.isEmpty()) return null
+
+		// Актуализируем комнаты olcRTC из Яндекс.Документа перед временным запуском.
+		runCatching {
+			OlcrtcDocumentClient.refreshProfiles(candidates, DefaultNetworkMonitor.defaultNetwork)
+		}
+
+		val checkConfig = ProfileCheckConfigBuilder.build(candidates)
+		if (checkConfig.content == null || checkConfig.ports.isEmpty()) return null
+
+		return try {
+			CheckServiceRunner.run(checkConfig) { ports ->
+				val orderedPorts = candidates.mapNotNull { p -> ports[p.id] }
+				if (orderedPorts.isEmpty()) return@run null
+
+				// Быстро проверяем кандидатов параллельно, чтобы сразу выбрать рабочий туннель (например, olcRTC).
+				val healthyPorts = coroutineScope {
+					orderedPorts.map { port ->
+						async {
+							val ok = runCatching { ConnectionRecovery.probe(port) }.getOrDefault(false)
+							if (ok) port else null
+						}
+					}.awaitAll().filterNotNull()
+				}
+				val portsToTry = if (healthyPorts.isNotEmpty()) {
+					healthyPorts
+				} else {
+					orderedPorts.take(2)
+				}
+
+				var lastError: Exception? = null
+				for (port in portsToTry) {
+					try {
+						logI("Retrying app update through temporary VPN tunnel on 127.0.0.1:$port")
+						return@run operation(port)
+					} catch (e: CancellationException) {
+						throw e
+					} catch (e: Exception) {
+						if (!isRetryableViaTunnel(e)) throw e
+						lastError = e
+						logW("Temporary tunnel port $port failed: ${e.message}")
+					}
+				}
+				if (lastError != null) throw lastError
+				null
+			}
+		} catch (e: CheckServiceRunner.BusyException) {
+			logW("Temporary VPN tunnel skipped: ${e.message}")
+			null
+		}
+	}
+
+	private fun fetchCheckBody(url: String, proxyPort: Int?): String {
+		val connectTimeout = if (proxyPort == null) 10_000L else 15_000L
+		val client = httpClient(proxyPort, connectTimeoutMs = connectTimeout, readTimeoutMs = 20_000L)
+		val request = Request.Builder()
+			.url(url)
+			.header("User-Agent", "ultunnel-android/$currentVersion")
+			.header("Accept", "application/json")
+			.build()
+		client.newCall(request).execute().use { response ->
+			return when (val code = response.code) {
+				HttpURLConnection.HTTP_OK -> response.body?.string()
+					?: throw IOException(Application.localizedString(R.string.updater_invalid_response))
+				HttpURLConnection.HTTP_NOT_FOUND ->
+					throw NonRetryableUpdateException(Application.localizedString(R.string.updater_no_android_build))
+				in 300..399 ->
+					throw NonRetryableUpdateException(Application.localizedString(R.string.updater_redirect, code))
+				in 500..599 ->
+					throw IOException(Application.localizedString(R.string.updater_http_error, code))
+				else ->
+					throw NonRetryableUpdateException(Application.localizedString(R.string.updater_http_error, code))
+			}
+		}
+	}
+
+	private fun downloadToPart(url: String, release: Release, part: File, proxyPort: Int?) {
+		part.delete()
+		_state.update { it.copy(downloadedBytes = 0, totalBytes = release.sizeBytes) }
+		val connectTimeout = if (proxyPort == null) 10_000L else 15_000L
+		val client = httpClient(proxyPort, connectTimeoutMs = connectTimeout, readTimeoutMs = 60_000L)
+		val request = Request.Builder()
+			.url(url)
+			.header("User-Agent", "ultunnel-android/$currentVersion")
+			.build()
+		client.newCall(request).execute().use { response ->
+			val code = response.code
+			if (code != HttpURLConnection.HTTP_OK) {
+				val msg = Application.localizedString(R.string.updater_http_error, code)
+				if (code in 500..599) throw IOException(msg) else throw NonRetryableUpdateException(msg)
+			}
+			val body = response.body ?: throw IOException(Application.localizedString(R.string.updater_invalid_response))
+			val total = body.contentLength().takeIf { it > 0 } ?: release.sizeBytes
+			body.byteStream().use { input ->
+				part.outputStream().use { output ->
+					val buffer = ByteArray(64 * 1024)
+					var done = 0L
+					var lastEmit = 0L
+					while (true) {
+						val n = input.read(buffer)
+						if (n < 0) break
+						output.write(buffer, 0, n)
+						done += n
+						val now = System.currentTimeMillis()
+						if (now - lastEmit > 300) {
+							lastEmit = now
+							_state.update { it.copy(downloadedBytes = done, totalBytes = total) }
+						}
+					}
+				}
+			}
+		}
+	}
+
+	/** Проверяет наличие новой версии. При ошибке прямого подключения использует VPN-туннель. */
 	suspend fun check(): Release? = withContext(Dispatchers.IO) {
 		if (!supported) return@withContext null
 		_state.update { it.copy(checking = true, error = null) }
 		try {
 			val url = "https://$HOST/update?version=${URLEncoder.encode(currentVersion, "UTF-8")}" +
 				"&versionCode=$currentVersionCode&format=json"
-			val connection = open(url, 20_000)
-			val body = try {
-				connection.setRequestProperty("Accept", "application/json")
-				when (val code = connection.responseCode) {
-					HttpURLConnection.HTTP_OK -> connection.inputStream.bufferedReader().readText()
-					HttpURLConnection.HTTP_NOT_FOUND -> throw IOException(Application.localizedString(R.string.updater_no_android_build))
-					in 300..399 -> throw IOException(Application.localizedString(R.string.updater_redirect, code))
-					else -> throw IOException(Application.localizedString(R.string.updater_http_error, code))
-				}
-			} finally {
-				connection.disconnect()
-			}
+			val body = executeWithTunnelFallback(
+				direct = { fetchCheckBody(url, proxyPort = null) },
+				viaProxyPort = { port -> fetchCheckBody(url, proxyPort = port) },
+			)
 			val release = try {
 				parseRelease(body)
 			} catch (e: Exception) {
-				throw IOException(Application.localizedString(R.string.updater_invalid_response))
+				throw NonRetryableUpdateException(Application.localizedString(R.string.updater_invalid_response), e)
 			}
 			// Сервер тоже сравнивает версии, но доверяем только своему сравнению:
 			// откат на старую сборку не должен ставиться.
@@ -204,7 +407,7 @@ object UltunnelUpdater {
 
 	private fun apkName(release: Release) = "ultunnel-${release.version}.apk"
 
-	/** Скачивает и проверяет сборку. Уже скачанную и проверенную повторно не качает. */
+	/** Скачивает и проверяет сборку. При ошибке прямого подключения использует VPN-туннель. */
 	suspend fun download(release: Release): File = withContext(Dispatchers.IO) {
 		busy.withLock {
 			require(validVersion(release.version)) { Application.localizedString(R.string.updater_invalid_version, release.version) }
@@ -221,32 +424,11 @@ object UltunnelUpdater {
 			try {
 				// качаем конкретную версию: если пока мы качаем, опубликуют новую,
 				// sha256 из проверки всё равно совпадёт
-				val connection = open("https://$HOST/${release.version}", 60_000)
-				try {
-					val code = connection.responseCode
-					if (code != HttpURLConnection.HTTP_OK) throw IOException(Application.localizedString(R.string.updater_http_error, code))
-					val total = connection.contentLengthLong.takeIf { it > 0 } ?: release.sizeBytes
-					connection.inputStream.use { input ->
-						part.outputStream().use { output ->
-							val buffer = ByteArray(64 * 1024)
-							var done = 0L
-							var lastEmit = 0L
-							while (true) {
-								val n = input.read(buffer)
-								if (n < 0) break
-								output.write(buffer, 0, n)
-								done += n
-								val now = System.currentTimeMillis()
-								if (now - lastEmit > 300) {
-									lastEmit = now
-									_state.update { it.copy(downloadedBytes = done, totalBytes = total) }
-								}
-							}
-						}
-					}
-				} finally {
-					connection.disconnect()
-				}
+				val url = "https://$HOST/${release.version}"
+				executeWithTunnelFallback(
+					direct = { downloadToPart(url, release, part, proxyPort = null) },
+					viaProxyPort = { port -> downloadToPart(url, release, part, proxyPort = port) },
+				)
 				verify(part, release)
 				if (!part.renameTo(target)) throw IOException(Application.localizedString(R.string.updater_save_failed))
 				_state.update { it.copy(downloading = false, readyFile = target, downloadedBytes = target.length()) }

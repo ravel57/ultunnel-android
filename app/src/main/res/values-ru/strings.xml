@@ -905,6 +905,7 @@
     <string name="welcome_continue_with_apps">Продолжить (%1$d)</string>
     <string name="welcome_skip">Пропустить</string>
     <string name="license_title">Лицензия</string>
+    <string name="license_activations">Активации</string>
     <string name="license_count">Активации: %1$d из %2$d</string>
     <string name="license_current">Это устройство</string>
     <string name="license_revoke">Отозвать</string>
@@ -913,5 +914,11 @@
     <string name="license_limit">Все активации заняты. Отзовите доступ у одного из устройств, чтобы освободить место.</string>
     <string name="license_revoked">Доступ к VPN для этого устройства отозван.</string>
     <string name="license_unavailable">Не удалось получить идентификатор устройства.</string>
+    <string name="license_col_device">Устройство</string>
+    <string name="license_col_activated">Дата</string>
+    <string name="license_col_action">Действие</string>
+    <string name="license_status_pending">Ожидает отзыва</string>
+    <string name="license_empty">Нет активных устройств</string>
+    <string name="license_refresh">Обновить</string>
 </resources>
 

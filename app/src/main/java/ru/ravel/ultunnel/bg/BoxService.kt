@@ -84,6 +84,12 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 		@Volatile
 		var configCheckContent: String? = null
 
+		@Volatile
+		private var activeTunnelPort: Int? = null
+
+		/** Локальный порт mixed-инбаунда активного VPN-туннеля (127.0.0.1:port), если сервис запущен. */
+		fun activeTunnelProxyPort(): Int? = activeTunnelPort
+
 		val configCheckMode: Boolean
 			get() = configCheckContent != null
 
@@ -142,13 +148,12 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 			Log.w(TAG, "Routing options not applied: ${e.javaClass.simpleName}: ${e.message}")
 			rawContent
 		}
-		if (!Settings.autoRecoveryEnabled) return content
 		return try {
 			val prepared = RecoveryConfig.prepare(content)
 			healthPort = prepared.port
 			prepared.content
 		} catch (e: Exception) {
-			Log.w(TAG, "Automatic recovery unavailable for this profile: ${e.javaClass.simpleName}")
+			Log.w(TAG, "Local tunnel proxy unavailable for this profile: ${e.javaClass.simpleName}")
 			content
 		}
 	}
@@ -279,6 +284,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 				}
 			}
 			if (committed) {
+				activeTunnelPort = if (!configCheckMode) healthPort else null
 				Settings.dataStore.flush()
 				Log.i(TAG, "Automatic recovery selected profile $winner")
 				EventNotifier.notify(
@@ -294,6 +300,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 				// changing the stored selection or asking Android to activate any network.
 				withContext(NonCancellable) {
 					healthPort = originalPort
+					activeTunnelPort = if (!configCheckMode && serviceWanted) originalPort else null
 					if (serviceWanted) {
 						try {
 							commandServer.startOrReloadService(originalContent, buildOverrideOptions())
@@ -487,6 +494,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 				withContext(Dispatchers.Main) { ProfileManager.notifySelectionChanged() }
 			}
 			activeContent = content
+			activeTunnelPort = if (!configCheckMode) healthPort else null
 			status.postValue(Status.Started)
 			withContext(Dispatchers.Main) {
 				notification.show(lastProfileName, R.string.status_started)
@@ -501,6 +509,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 
 	override fun serviceStop() {
 		serviceWanted = false
+		activeTunnelPort = null
 		recovery.stop()
 		notification.close()
 		status.postValue(Status.Starting)
@@ -549,6 +558,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 				}
 			}
 			activeContent = content
+			activeTunnelPort = if (!configCheckMode && serviceWanted) healthPort else null
 			if (serviceWanted && !configCheckMode) recovery.start()
 			withContext(Dispatchers.Main) { notification.show(lastProfileName, R.string.status_started) }
 		}
@@ -577,6 +587,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 	@OptIn(DelicateCoroutinesApi::class)
 	private fun stopService() {
 		serviceWanted = false
+		activeTunnelPort = null
 		recovery.stop()
 		if (status.value == Status.Stopped || status.value == Status.Stopping) return
 		status.value = Status.Stopping
@@ -619,6 +630,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 	}
 
 	private suspend fun stopAndAlert(type: Alert, message: String? = null) {
+		activeTunnelPort = null
 		if (!configCheckMode && serviceWanted) {
 			EventNotifier.notify(
 				EventNotifier.ID_VPN_STOPPED,
@@ -701,6 +713,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 
 	internal fun onDestroy() {
 		serviceWanted = false
+		activeTunnelPort = null
 		recovery.stop()
 		idleModeUpdates.cancel()
 		idleModeScope.cancel()
