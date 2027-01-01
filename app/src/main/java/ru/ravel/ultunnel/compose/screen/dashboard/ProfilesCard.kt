@@ -88,6 +88,7 @@ import java.io.File
 fun ProfilesCard(
 	profiles: List<Profile>,
 	selectedProfileId: Long,
+	autoBestServer: Boolean,
 	isLoading: Boolean,
 	showAddProfileSheet: Boolean,
 	showProfilePickerSheet: Boolean,
@@ -264,6 +265,7 @@ fun ProfilesCard(
 			} else {
 				ProfileSelectorButton(
 					selectedProfile = selectedProfile,
+					autoBestServer = autoBestServer,
 					onClick = onShowProfilePickerSheet,
 				)
 
@@ -350,6 +352,8 @@ fun ProfilesCard(
 		ProfilePickerSheet(
 			profiles = profiles,
 			selectedProfileId = selectedProfileId,
+			autoBestServer = autoBestServer,
+			onBestProfileSelected = { onProfileSelected(BEST_PROFILE_ID) },
 			onProfileSelected = { profile -> onProfileSelected(profile.id) },
 			onProfileMove = onProfileMove,
 			onDismiss = onHideProfilePickerSheet,

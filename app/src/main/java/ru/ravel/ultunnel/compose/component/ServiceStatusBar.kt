@@ -81,16 +81,16 @@ fun ServiceStatusBar(
                         onStopClick()
                     }
                 },
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(32.dp),
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .size(80.dp),
+                    .size(108.dp),
             ) {
                 if (serviceStatus == Status.Starting || serviceStatus == Status.Stopping) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(43.dp),
                         strokeWidth = 3.dp,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
@@ -98,7 +98,7 @@ fun ServiceStatusBar(
                     Icon(
                         imageVector = Icons.Default.Stop,
                         contentDescription = stringResource(R.string.stop),
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier.size(48.dp),
                     )
                 }
             }

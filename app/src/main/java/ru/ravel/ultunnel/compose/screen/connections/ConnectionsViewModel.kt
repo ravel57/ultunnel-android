@@ -6,6 +6,7 @@ import io.nekohasekai.libbox.Connections
 import ru.ravel.ultunnel.compose.base.BaseViewModel
 import ru.ravel.ultunnel.compose.base.ScreenEvent
 import ru.ravel.ultunnel.compose.model.Connection
+import ru.ravel.ultunnel.compose.model.ConnectionRouteFilter
 import ru.ravel.ultunnel.compose.model.ConnectionSort
 import ru.ravel.ultunnel.compose.model.ConnectionStateFilter
 import ru.ravel.ultunnel.ktx.toList
@@ -14,6 +15,9 @@ import ru.ravel.ultunnel.utils.CommandClient
 import ru.ravel.ultunnel.utils.CommandTarget
 import ru.ravel.ultunnel.utils.RemoteControlManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -30,6 +34,7 @@ data class ConnectionsUiState(
     val allConnections: List<Connection> = emptyList(),
     val isLoading: Boolean = false,
     val stateFilter: ConnectionStateFilter = ConnectionStateFilter.Active,
+    val routeFilter: ConnectionRouteFilter = ConnectionRouteFilter.All,
     val sort: ConnectionSort = ConnectionSort.ByDate,
     val searchText: String = "",
     val isSearchActive: Boolean = false,
@@ -62,6 +67,17 @@ class ConnectionsViewModel :
     override fun createInitialState() = ConnectionsUiState()
 
     init {
+        viewModelScope.launch {
+            _visibleCount.map { it > 0 }.distinctUntilChanged().collectLatest { visible ->
+                if (visible) {
+                    while (true) {
+                        delay(1_000)
+                        if (currentState.allConnections.any { !it.isActive }) requestConnectionsRefresh()
+                    }
+                }
+            }
+        }
+
         viewModelScope.launch {
             combine(
                 AppLifecycleObserver.isForeground,
@@ -124,6 +140,11 @@ class ConnectionsViewModel :
 
     fun setStateFilter(filter: ConnectionStateFilter) {
         updateState { copy(stateFilter = filter) }
+        requestConnectionsRefresh()
+    }
+
+    fun setRouteFilter(filter: ConnectionRouteFilter) {
+        updateState { copy(routeFilter = filter) }
         requestConnectionsRefresh()
     }
 
@@ -248,22 +269,28 @@ class ConnectionsViewModel :
         connections: Connections,
         currentState: ConnectionsUiState,
     ): ConnectionLists {
+        connections.filterState(ConnectionStateFilter.All.libboxValue)
+        val closedCutoff = System.currentTimeMillis() - 60_000
         val allConnectionList = connections.iterator().toList()
-            .filter { it.outboundType != "dns" }
-            .map { Connection.from(it) }
+            .filter { it.outboundType != "dns" && (it.closedAt == 0L || it.closedAt > closedCutoff) }
+            .map(Connection::from)
 
-        connections.filterState(currentState.stateFilter.libboxValue)
-
-        when (currentState.sort) {
-            ConnectionSort.ByDate -> connections.sortByDate()
-            ConnectionSort.ByTraffic -> connections.sortByTraffic()
-            ConnectionSort.ByTrafficTotal -> connections.sortByTrafficTotal()
+        val comparator = when (currentState.sort) {
+            ConnectionSort.ByName -> compareBy(String.CASE_INSENSITIVE_ORDER) { it: Connection -> it.displayDestination }
+            ConnectionSort.ByDate -> compareByDescending<Connection> { it.createdAt }
+            ConnectionSort.ByTraffic -> compareByDescending<Connection> { it.upload + it.download }
+            ConnectionSort.ByTrafficTotal -> compareByDescending<Connection> { it.uploadTotal + it.downloadTotal }
         }
-
-        val connectionList = connections.iterator().toList()
-            .filter { it.outboundType != "dns" }
-            .map { Connection.from(it) }
-            .filter { it.performSearch(currentState.searchText) }
+        val connectionList = allConnectionList
+            .filter {
+                when (currentState.stateFilter) {
+                    ConnectionStateFilter.All -> true
+                    ConnectionStateFilter.Active -> it.isActive
+                    ConnectionStateFilter.Closed -> !it.isActive
+                }
+            }
+            .filter { currentState.routeFilter.matches(it) && it.performSearch(currentState.searchText) }
+            .sortedWith(comparator.thenBy { it.id })
 
         return ConnectionLists(
             connections = connectionList,

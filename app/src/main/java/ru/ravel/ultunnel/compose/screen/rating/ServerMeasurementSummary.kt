@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
@@ -60,34 +61,34 @@ fun ServerMeasurementSummary(item: ServerMeasurement?, modifier: Modifier = Modi
 
 		MeasureState.Done -> FlowRow(
 			modifier = modifier,
-			itemVerticalAlignment = Alignment.CenterVertically,
 			horizontalArrangement = Arrangement.spacedBy(8.dp),
 			verticalArrangement = Arrangement.spacedBy(2.dp),
 		) {
 
 			val countryFlag = flag(item.country)
-			if (countryFlag.isNotEmpty()) Text(countryFlag, style = textStyle, color = muted, maxLines = 1, softWrap = false)
+			if (countryFlag.isNotEmpty()) Text(countryFlag, Modifier.align(Alignment.CenterVertically), style = textStyle, color = muted, maxLines = 1, softWrap = false)
 
 			item.pingMs?.let { ping ->
-				Row(verticalAlignment = Alignment.CenterVertically) {
+				Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
 					Box(Modifier.size(6.dp).background(pingColor(ping), CircleShape))
 					Spacer(Modifier.width(3.dp))
 					Text(stringResource(R.string.server_rating_ms, ping), style = textStyle, color = muted, maxLines = 1, softWrap = false)
 				}
 			}
-			item.ip?.let { Text(it, style = textStyle, color = muted) }
+			item.ip?.let { Text(it, Modifier.align(Alignment.CenterVertically), style = textStyle, color = muted) }
 			item.downloadMbps?.let { SpeedValue(Icons.Default.ArrowDownward, it) }
 			item.uploadMbps?.let { SpeedValue(Icons.Default.ArrowUpward, it) }
 
-			item.speedError?.let { Text(it, style = textStyle, color = muted) }
+			item.speedError?.let { Text(it, Modifier.align(Alignment.CenterVertically), style = textStyle, color = muted) }
 		}
 	}
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SpeedValue(icon: androidx.compose.ui.graphics.vector.ImageVector, mbps: Double) {
+private fun FlowRowScope.SpeedValue(icon: androidx.compose.ui.graphics.vector.ImageVector, mbps: Double) {
 	val color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-	Row(verticalAlignment = Alignment.CenterVertically) {
+	Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
 		Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(10.dp))
 		Text(formatMbps(mbps), style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1, softWrap = false)
 	}

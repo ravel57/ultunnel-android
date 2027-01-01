@@ -47,6 +47,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CancellationException
+import ru.ravel.ultunnel.utils.OlcrtcDocumentClient
 import ru.ravel.ultunnel.utils.ProfileCheckConfigBuilder
 import ru.ravel.ultunnel.utils.RoutingConfig
 import ru.ravel.ultunnel.utils.ProfileRanking
@@ -184,6 +185,8 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 		}
 		for (batch in candidates.chunked(9)) {
 			if (!allowed()) return@withTimeoutOrNull null
+			OlcrtcDocumentClient.refreshProfiles(batch, DefaultNetworkMonitor.defaultNetwork)
+			if (!allowed()) return@withTimeoutOrNull null
 			val checks = ProfileCheckConfigBuilder.build(batch)
 			val content = checks.content ?: continue
 			commandServer.startOrReloadService(content, OverrideOptions())
@@ -230,6 +233,8 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 		val batch = (ordered.drop(recoveryCursor % ordered.size) +
 			ordered.take(recoveryCursor % ordered.size)).take(9)
 		recoveryCursor = (recoveryCursor + batch.size) % candidates.size
+		OlcrtcDocumentClient.refreshProfiles(batch, DefaultNetworkMonitor.defaultNetwork)
+		if (!allowed()) return@withLock false
 		val checks = ProfileCheckConfigBuilder.build(batch)
 		val checkContent = checks.content ?: return@withLock false
 		val profilesById = batch.associateBy { it.id }
@@ -409,6 +414,9 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 			stopAndAlert(Alert.EmptyConfiguration)
 			return null
 		}
+
+		// Только olcRTC дополнительно подтягивает актуальную комнату из Яндекс.Документа.
+		OlcrtcDocumentClient.refreshProfile(profile, DefaultNetworkMonitor.defaultNetwork)
 
 		val content = File(profile.typed.path).readText()
 		if (content.isBlank()) {

@@ -6,12 +6,16 @@ import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.CancellationException
 import ru.ravel.ultunnel.database.Settings
 import ru.ravel.ultunnel.utils.CheckServiceRunner
+import ru.ravel.ultunnel.utils.DeviceLicense
 import ru.ravel.ultunnel.utils.ProfileConfigsUpdater
 import java.util.concurrent.TimeUnit
 
@@ -20,13 +24,15 @@ class SubscriptionRefreshWorker(appContext: Context, params: WorkerParameters) :
 
 	override suspend fun doWork(): Result {
 		Settings.dataStore.initialize()
-		if (!Settings.subscriptionAutoUpdate || Settings.accessKey.isBlank()) return Result.success()
+		if (Settings.accessKey.isBlank() || (DeviceLicense.hasMigratedProfiles(applicationContext) && !Settings.subscriptionAutoUpdate)) return Result.success()
 		// Во время проверки/замера серверов запущен временный конфиг — не мешаем ему.
 		if (CheckServiceRunner.busy.value) return Result.retry()
 		return try {
 			val result = ProfileConfigsUpdater.sync(applicationContext)
 			Log.i(TAG, "subscription synced: $result")
 			Result.success()
+		} catch (e: CancellationException) {
+			throw e
 		} catch (e: Exception) {
 			Log.w(TAG, "subscription sync failed: ${e.message}")
 			if (runAttemptCount < 3) Result.retry() else Result.success()
@@ -40,6 +46,12 @@ class SubscriptionRefreshWorker(appContext: Context, params: WorkerParameters) :
 
 		fun schedule(context: Context) {
 			val workManager = WorkManager.getInstance(context.applicationContext)
+			if (!DeviceLicense.hasMigratedProfiles(context) && Settings.accessKey.isNotBlank()) {
+				val migration = OneTimeWorkRequestBuilder<SubscriptionRefreshWorker>()
+					.setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+					.build()
+				workManager.enqueueUniqueWork("DeviceLicenseMigration", ExistingWorkPolicy.KEEP, migration)
+			}
 			if (!Settings.subscriptionAutoUpdate || Settings.accessKey.isBlank()) {
 				workManager.cancelUniqueWork(WORK_NAME)
 				return

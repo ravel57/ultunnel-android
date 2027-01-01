@@ -8,7 +8,20 @@ enum class ConnectionStateFilter(val libboxValue: Int) {
     Closed(Libbox.ConnectionStateClosed.toInt()),
 }
 
+enum class ConnectionRouteFilter {
+    All, Proxy, Direct;
+
+    fun matches(connection: Connection): Boolean = when (this) {
+        All -> true
+        Proxy -> connection.outboundType != "direct" &&
+            connection.outboundType != "block" && connection.outbound != "block" &&
+            !connection.rule.contains("reject")
+        Direct -> connection.outboundType == "direct" || connection.outbound == "direct"
+    }
+}
+
 enum class ConnectionSort {
+    ByName,
     ByDate,
     ByTraffic,
     ByTrafficTotal,

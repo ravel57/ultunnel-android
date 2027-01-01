@@ -5,4 +5,5 @@ data class ConfigFileFromServer(
 	val content: String,
 	val subscriptionUrl: String? = null,
 	val speedtestBaseUrl: String? = null,
+	val olcrtcDocUrl: String? = null,
 )

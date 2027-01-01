@@ -24,12 +24,13 @@ object PackageQueryManager {
     val strategy: PackageQueryStrategy
         get() = when {
             HookStatusClient.status.value?.active == true -> PackageQueryStrategy.ForcedRoot
-            BuildConfig.FLAVOR == "play" -> PackageQueryStrategy.UserSelected(queryMode.value)
+            BuildConfig.FLAVOR == "play" && queryMode.value != Settings.PACKAGE_QUERY_MODE_VISIBLE ->
+                PackageQueryStrategy.UserSelected(queryMode.value)
             else -> PackageQueryStrategy.Direct
         }
 
     val showModeSelector: Boolean
-        get() = strategy is PackageQueryStrategy.UserSelected
+        get() = BuildConfig.FLAVOR == "play" && HookStatusClient.status.value?.active != true
 
     private val _queryMode = MutableStateFlow(Settings.perAppProxyPackageQueryMode)
     val queryMode: StateFlow<String> = _queryMode
@@ -71,7 +72,11 @@ object PackageQueryManager {
             Settings.PACKAGE_QUERY_MODE_ROOT -> RootClient.getInstalledPackages(flags)
             else -> ShizukuPackageManager.getInstalledPackages(flags)
         }
-        is PackageQueryStrategy.Direct -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        is PackageQueryStrategy.Direct -> getVisiblePackages(flags)
+    }
+
+    fun getVisiblePackages(flags: Int): List<PackageInfo> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Application.packageManager.getInstalledPackages(
                 PackageManager.PackageInfoFlags.of(flags.toLong()),
             )
@@ -79,7 +84,6 @@ object PackageQueryManager {
             @Suppress("DEPRECATION")
             Application.packageManager.getInstalledPackages(flags)
         }
-    }
 
     private class PackageSnapshot(packages: List<PackageInfo>) {
         val applications: Map<String, ApplicationInfo> = packages

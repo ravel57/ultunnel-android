@@ -93,5 +93,7 @@ object SettingsKey {
 	const val APP_UPDATE_CHECKED_AT = "app_update_checked_at"
 	const val APP_UPDATE_ATTEMPTED_VERSION = "app_update_attempted_version"
 	const val RESUME_VPN_AFTER_UPDATE = "resume_vpn_after_update"
+	const val WELCOME_COMPLETED = "welcome_completed"
+	const val ANONYMOUS_DATA_CONSENT = "anonymous_data_consent"
 	const val LAST_RUN_VERSION_CODE = "last_run_version_code"
 }

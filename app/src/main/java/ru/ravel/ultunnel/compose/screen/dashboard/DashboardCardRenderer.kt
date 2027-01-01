@@ -106,6 +106,7 @@ fun DashboardCardRenderer(
             ProfilesCard(
                 profiles = profiles,
                 selectedProfileId = selectedProfileId,
+                autoBestServer = uiState.autoBestServer,
                 isLoading = isLoading,
                 showAddProfileSheet = showAddProfileSheet,
                 showProfilePickerSheet = showProfilePickerSheet,

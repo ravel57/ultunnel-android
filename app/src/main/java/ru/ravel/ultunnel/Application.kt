@@ -27,12 +27,14 @@ import ru.ravel.ultunnel.update.AppUpdateWorker
 import ru.ravel.ultunnel.compose.screen.tools.TaildropFiles
 import ru.ravel.ultunnel.compose.theme.Appearance
 import ru.ravel.ultunnel.constant.Bugs
+import ru.ravel.ultunnel.constant.SettingsKey
 import ru.ravel.ultunnel.database.Settings
 import ru.ravel.ultunnel.utils.AppLifecycleObserver
 import ru.ravel.ultunnel.utils.HookModuleUpdateNotifier
 import ru.ravel.ultunnel.utils.HookStatusClient
 import ru.ravel.ultunnel.utils.PrivilegeSettingsClient
 import ru.ravel.ultunnel.vendor.PackageQueryManager
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
@@ -47,6 +49,12 @@ class Application : Application() {
 	private val setupAccess = Mutex()
 	private var workingDir: File? = null
 	private var setupCompleted = false
+	private val welcomeInitialized = CompletableDeferred<Unit>()
+
+	suspend fun needsWelcome(): Boolean {
+		welcomeInitialized.await()
+		return !Settings.welcomeCompleted
+	}
 
 	override fun attachBaseContext(base: Context?) {
 		super.attachBaseContext(base)
@@ -72,6 +80,15 @@ class Application : Application() {
 		@Suppress("OPT_IN_USAGE")
 		GlobalScope.launch(Dispatchers.IO) {
 			Settings.dataStore.initialize()
+			if (Settings.dataStore.getBoolean(SettingsKey.WELCOME_COMPLETED) == null) {
+				// Record the decision before this release updates lastRunVersionCode.
+				val existingInstallation = Settings.lastRunVersionCode > 0
+				if (!existingInstallation && Settings.dataStore.getBoolean(SettingsKey.ANONYMOUS_DATA_CONSENT) == null) {
+					Settings.anonymousDataConsent = true
+				}
+				Settings.welcomeCompleted = existingInstallation
+			}
+			welcomeInitialized.complete(Unit)
 			runCatching {
 				HookStatusClient.register(this@Application)
 			}.onFailure {

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -291,10 +292,10 @@ private fun ControlsCard(
 						overflow = TextOverflow.Ellipsis,
 					)
 				}
-				OutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth()) {
+				OutlinedButton(onClick = onStop, enabled = !state.stopping, modifier = Modifier.fillMaxWidth()) {
 					Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
 					Spacer(Modifier.width(8.dp))
-					Text(stringResource(R.string.server_rating_stop))
+					Text(stringResource(if (state.stopping) R.string.status_stopping else R.string.server_rating_stop))
 				}
 			} else {
 				Text(
@@ -513,10 +514,9 @@ private fun MetricsRow(item: ServerMeasurement, contentColor: Color = MaterialTh
 	FlowRow(
 		horizontalArrangement = Arrangement.spacedBy(14.dp),
 		verticalArrangement = Arrangement.spacedBy(2.dp),
-		itemVerticalAlignment = Alignment.CenterVertically,
 	) {
 		item.pingMs?.let { ping ->
-			Row(verticalAlignment = Alignment.CenterVertically) {
+			Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
 				Box(
 					Modifier
 						.size(8.dp)
@@ -541,9 +541,10 @@ private fun MetricsRow(item: ServerMeasurement, contentColor: Color = MaterialTh
 	}
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Metric(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, color: Color) {
-	Row(verticalAlignment = Alignment.CenterVertically) {
+private fun FlowRowScope.Metric(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, color: Color) {
+	Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
 		Icon(icon, contentDescription = null, tint = color.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
 		Spacer(Modifier.width(2.dp))
 		Text(

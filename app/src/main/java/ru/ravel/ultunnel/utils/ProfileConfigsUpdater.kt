@@ -7,12 +7,14 @@ import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import io.nekohasekai.libbox.Libbox
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import ru.ravel.ultunnel.Application
 import ru.ravel.ultunnel.R
+import ru.ravel.ultunnel.bg.DefaultNetworkMonitor
 import ru.ravel.ultunnel.bg.SubscriptionRefreshWorker
 import ru.ravel.ultunnel.database.Profile
 import ru.ravel.ultunnel.database.ProfileManager
@@ -22,9 +24,6 @@ import ru.ravel.ultunnel.model.ConfigFileFromServer
 import ru.ravel.ultunnel.model.ConfigWithServerName
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
 
 object ProfileConfigsUpdater {
 
@@ -37,19 +36,21 @@ object ProfileConfigsUpdater {
 	}
 
 	/** Обновление по кнопке: с сообщениями пользователю. */
-	suspend fun refreshProfiles(context: Context) {
+	suspend fun refreshProfiles(context: Context): Boolean {
 		if (Settings.accessKey.isBlank()) {
 			toast(context, Application.localizedString(R.string.profiles_updater_enter_key))
-			return
+			return false
 		}
 		val result = runCatching { sync(context) }
 		result.onSuccess {
 			toast(context, Application.localizedString(if (it.changed) R.string.profiles_updater_updated else R.string.profiles_updater_unchanged))
 			SubscriptionRefreshWorker.schedule(context)
 		}.onFailure {
+			if (it is CancellationException) throw it
 			Log.e(TAG, "refreshProfiles", it)
 			toast(context, Application.localizedString(R.string.profiles_updater_failed, it.message ?: it.javaClass.simpleName))
 		}
+		return result.isSuccess
 	}
 
 	/**
@@ -61,12 +62,84 @@ object ProfileConfigsUpdater {
 	suspend fun sync(context: Context): SyncResult = withContext(Dispatchers.IO) {
 		val key = Settings.accessKey.trim()
 		if (key.isEmpty()) throw IOException(Application.localizedString(R.string.profiles_updater_no_key))
-		val url = "https://admin.ultunnel.ru/api/v1/get-users-proxy-servers-singbox" +
-			"?secretKey=${URLEncoder.encode(key, "UTF-8")}&platform=android"
-		val fetched = fetchData(url)
-		// Пустой ответ не повод удалить все профили: скорее всего, это сбой на сервере.
-		if (fetched.isEmpty()) throw IOException(Application.localizedString(R.string.profiles_updater_empty_list))
-		mutex.withLock { apply(context, fetched) }
+		mutex.withLock {
+			val response = try {
+				DeviceLicense.profiles(context, key)
+			} catch (e: CancellationException) {
+				throw e
+			} catch (e: DeviceLicense.LicenseException) {
+				throw e
+			} catch (e: Exception) {
+				val fallback = syncLocalOlcrtcFromDocuments()
+				if (fallback != null) {
+					Log.w(TAG, "Server unreachable (${e.message}); refreshed olcRTC from Yandex document: $fallback")
+					return@withLock fallback
+				}
+				throw e
+			}
+			val fetched = fetchData(response)
+			if (fetched.isEmpty()) throw IOException(Application.localizedString(R.string.profiles_updater_empty_list))
+			if (Settings.accessKey.trim() != key) throw IOException(Application.localizedString(R.string.profiles_updater_no_key))
+			val enriched = enrichOlcrtcFromDocuments(fetched)
+			apply(context, enriched)
+		}
+	}
+
+	private suspend fun enrichOlcrtcFromDocuments(fetched: List<ConfigFileFromServer>): List<ConfigFileFromServer> {
+		val docUrls = fetched.mapNotNull { it.olcrtcDocUrl?.trim()?.takeIf(String::isNotEmpty) }.distinct()
+		if (docUrls.isEmpty()) return fetched
+		val roomsByUrl = OlcrtcDocumentClient.fetchRoomsByUrl(docUrls, DefaultNetworkMonitor.defaultNetwork)
+		if (roomsByUrl.isEmpty()) return fetched
+		return applyOlcrtcDocumentRooms(fetched, roomsByUrl)
+	}
+
+	internal fun applyOlcrtcDocumentRooms(
+		fetched: List<ConfigFileFromServer>,
+		roomsByUrl: Map<String, String>,
+	): List<ConfigFileFromServer> = fetched.map { config ->
+		val docUrl = config.olcrtcDocUrl?.trim().orEmpty()
+		if (docUrl.isEmpty()) return@map config
+		val room = roomsByUrl[docUrl] ?: return@map config
+		val updated = OlcrtcDocumentClient.applyRoomIfOlcrtc(config.content, room) ?: return@map config
+		if (updated == config.content) config else config.copy(content = updated)
+	}
+
+	private suspend fun syncLocalOlcrtcFromDocuments(): SyncResult? {
+		val existing = ProfileManager.list()
+		val targets = existing.mapNotNull { profile ->
+			val docUrl = profile.typed.olcrtcDocURL.trim()
+			if (docUrl.isEmpty()) return@mapNotNull null
+			val file = File(profile.typed.path)
+			val raw = runCatching { file.readText() }.getOrNull() ?: return@mapNotNull null
+			if (!MobileProfileConfig.isOlcrtc(raw)) return@mapNotNull null
+			Triple(profile, file, docUrl to raw)
+		}
+		if (targets.isEmpty()) return null
+
+		val roomsByUrl = OlcrtcDocumentClient.fetchRoomsByUrl(
+			targets.map { it.third.first }.distinct(),
+			DefaultNetworkMonitor.defaultNetwork,
+		)
+		if (roomsByUrl.isEmpty()) return null
+
+		val previousSelected = Settings.selectedProfile
+		var updated = 0
+		var selectedContentChanged = false
+		for ((profile, file, pair) in targets) {
+			val (docUrl, raw) = pair
+			val room = roomsByUrl[docUrl] ?: continue
+			val nextContent = OlcrtcDocumentClient.applyRoomIfOlcrtc(raw, room) ?: continue
+			if (nextContent != raw) {
+				file.parentFile?.mkdirs()
+				file.writeText(nextContent)
+				updated++
+				if (profile.id == previousSelected) selectedContentChanged = true
+			}
+		}
+		if (selectedContentChanged) {
+			runCatching { Libbox.newStandaloneCommandClient().serviceReload() }
+		}
+		return SyncResult(total = existing.size, added = 0, removed = 0, updated = updated)
 	}
 
 	private suspend fun apply(context: Context, fetched: List<ConfigFileFromServer>): SyncResult {
@@ -87,8 +160,11 @@ object ProfileConfigsUpdater {
 				val contentChanged = runCatching { file.readText() }.getOrNull() != config.content
 				val subscriptionUrl = config.subscriptionUrl.orEmpty()
 				val speedtestUrl = config.speedtestBaseUrl.orEmpty()
+				val olcrtcDocUrl = config.olcrtcDocUrl.orEmpty()
 				val metaChanged = match.typed.subscriptionURL != subscriptionUrl ||
-					match.typed.speedtestBaseURL != speedtestUrl || match.userOrder != index.toLong()
+					match.typed.speedtestBaseURL != speedtestUrl ||
+					match.typed.olcrtcDocURL != olcrtcDocUrl ||
+					match.userOrder != index.toLong()
 				if (contentChanged) {
 					file.parentFile?.mkdirs()
 					file.writeText(config.content)
@@ -97,6 +173,7 @@ object ProfileConfigsUpdater {
 				if (contentChanged || metaChanged) {
 					match.typed.subscriptionURL = subscriptionUrl
 					match.typed.speedtestBaseURL = speedtestUrl
+					match.typed.olcrtcDocURL = olcrtcDocUrl
 					match.userOrder = index.toLong()
 					toUpdate += match
 					if (contentChanged) updated++
@@ -107,6 +184,7 @@ object ProfileConfigsUpdater {
 				typedProfile.path = configFile.path
 				typedProfile.subscriptionURL = config.subscriptionUrl.orEmpty()
 				typedProfile.speedtestBaseURL = config.speedtestBaseUrl.orEmpty()
+				typedProfile.olcrtcDocURL = config.olcrtcDocUrl.orEmpty()
 				configFile.writeText(config.content)
 				val profile = Profile(name = config.name, typed = typedProfile)
 				profile.userOrder = index.toLong()
@@ -132,6 +210,7 @@ object ProfileConfigsUpdater {
 		}
 		Settings.rebuildServiceMode()
 		Settings.subscriptionUpdatedAt = System.currentTimeMillis()
+		DeviceLicense.markMigratedProfiles(context)
 		Settings.dataStore.flush()
 
 		if (selectedContentChanged || selectionChanged) {
@@ -141,39 +220,30 @@ object ProfileConfigsUpdater {
 		return SyncResult(total = fetched.size, added = added, removed = unused.size, updated = updated)
 	}
 
-	private fun fetchData(url: String): List<ConfigFileFromServer> {
+	internal fun fetchData(content: String): List<ConfigFileFromServer> {
 		val gson = Gson()
-		val connection = URL(url).openConnection() as HttpURLConnection
-		try {
-			connection.requestMethod = "GET"
-			connection.connectTimeout = 10_000
-			connection.readTimeout = 15_000
-			val code = connection.responseCode
-			if (code != HttpURLConnection.HTTP_OK) throw IOException(Application.localizedString(R.string.profiles_updater_http_error, code))
-			val content = connection.inputStream.bufferedReader().readText()
-			val jsonElement = try {
-				JsonParser.parseString(content)
-			} catch (e: Exception) {
-				throw IOException(Application.localizedString(R.string.profiles_updater_invalid_response))
-			}
-			if (!jsonElement.isJsonArray) throw IOException(Application.localizedString(R.string.profiles_updater_invalid_response))
-			return jsonElement.asJsonArray.flatMap { configWithServerName ->
-				val json = gson.fromJson(configWithServerName, ConfigWithServerName::class.java)
-				json.configs
-					.map { gson.fromJson(it, JsonObject::class.java) }
-					.map { cfgJson ->
-						val normalized = MobileProfileConfig.normalize(org.json.JSONObject(cfgJson.toString()))
-						val protocol = MobileProfileConfig.protocol(normalized)
-						ConfigFileFromServer(
-							content = normalized.toString(),
-							name = "${json.server}-$protocol",
-							subscriptionUrl = json.subscriptionUrl,
-							speedtestBaseUrl = json.speedtestBaseUrl,
-						)
-					}
-			}
-		} finally {
-			connection.disconnect()
+		val jsonElement = try {
+			JsonParser.parseString(content).asJsonObject.get("data")
+		} catch (e: Exception) {
+			throw IOException(Application.localizedString(R.string.profiles_updater_invalid_response))
+		}
+		if (!jsonElement.isJsonArray) throw IOException(Application.localizedString(R.string.profiles_updater_invalid_response))
+		return jsonElement.asJsonArray.flatMap { configWithServerName ->
+			val json = gson.fromJson(configWithServerName, ConfigWithServerName::class.java)
+			val serverOlcrtcDocUrl = json.olcrtcDocUrl?.trim()?.takeIf { it.isNotEmpty() }
+			json.configs
+				.map { gson.fromJson(it, JsonObject::class.java) }
+				.map { cfgJson ->
+					val normalized = MobileProfileConfig.normalize(org.json.JSONObject(cfgJson.toString()))
+					val protocol = MobileProfileConfig.protocol(normalized)
+					ConfigFileFromServer(
+						content = normalized.toString(),
+						name = "${json.server}-$protocol",
+						subscriptionUrl = json.subscriptionUrl,
+						speedtestBaseUrl = json.speedtestBaseUrl,
+						olcrtcDocUrl = if (protocol == "olcrtc") serverOlcrtcDocUrl else null,
+					)
+				}
 		}
 	}
 

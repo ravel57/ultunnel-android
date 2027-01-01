@@ -26,7 +26,7 @@ import ru.ravel.ultunnel.R
 import ru.ravel.ultunnel.database.Profile
 
 @Composable
-fun ProfileSelectorButton(selectedProfile: Profile?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ProfileSelectorButton(selectedProfile: Profile?, autoBestServer: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().height(48.dp),
@@ -47,9 +47,9 @@ fun ProfileSelectorButton(selectedProfile: Profile?, onClick: () -> Unit, modifi
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (selectedProfile != null) {
+            if (autoBestServer || selectedProfile != null) {
                 Text(
-                    text = selectedProfile.name,
+                    text = if (autoBestServer) stringResource(R.string.best_profile) else selectedProfile!!.name,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface,

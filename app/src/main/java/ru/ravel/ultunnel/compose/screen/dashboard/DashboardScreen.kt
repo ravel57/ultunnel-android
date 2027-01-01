@@ -187,8 +187,8 @@ fun DashboardScreen(
 		)
 
 		val bottomPadding = when {
-			showStartFab -> 112.dp
-			showStatusBar -> 74.dp
+			showStartFab -> 140.dp
+			showStatusBar -> 102.dp
 			else -> 0.dp
 		}
 		LazyColumn(

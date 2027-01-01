@@ -94,11 +94,15 @@ fun ServerMeasurementControls(
     }
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { ServerRatingManager.start(ServerRatingManager.Mode.Ping) }, enabled = enabled) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(
+                onClick = { ServerRatingManager.start(ServerRatingManager.Mode.Ping) },
+                enabled = enabled,
+                modifier = Modifier.align(Alignment.CenterVertically),
+            ) {
                 Text(stringResource(R.string.server_rating_ping_only))
             }
-            Box {
+            Box(Modifier.align(Alignment.CenterVertically)) {
                 TextButton(
                     onClick = {
                         selectedServers = emptySet()
@@ -189,8 +193,17 @@ fun ServerMeasurementControls(
                 }
             }
             if (state.running) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                TextButton(onClick = ServerRatingManager::cancel) { Text(stringResource(R.string.server_rating_stop)) }
+                CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.CenterVertically).size(16.dp),
+                    strokeWidth = 2.dp,
+                )
+                TextButton(
+                    onClick = ServerRatingManager::cancel,
+                    enabled = !state.stopping,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                ) {
+                    Text(stringResource(if (state.stopping) R.string.status_stopping else R.string.server_rating_stop))
+                }
             }
         }
         val measured = state.results.filter { it.state == MeasureState.Done || it.state == MeasureState.Failed }

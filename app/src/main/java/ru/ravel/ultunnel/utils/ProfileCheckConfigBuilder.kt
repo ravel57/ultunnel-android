@@ -38,11 +38,12 @@ object ProfileCheckConfigBuilder {
 		val panelSNI: String?,
 	)
 
-	fun build(profiles: List<Profile>): Result {
+	fun build(profiles: List<Profile>, checkActive: () -> Unit = {}): Result {
 		val prepared = linkedMapOf<Long, PreparedProfile>()
 		val errors = linkedMapOf<Long, String>()
 
 		for (profile in profiles) {
+			checkActive()
 			try {
 				val item = prepareProfile(profile)
 				// Проверяем каждый профиль отдельно, чтобы один битый конфиг не ломал общий.
@@ -60,6 +61,7 @@ object ProfileCheckConfigBuilder {
 		val ports = linkedMapOf<Long, Int>()
 		var nextPort = 20_000
 		for (profileId in prepared.keys) {
+			checkActive()
 			val port = Libbox.availablePort(nextPort)
 			ports[profileId] = port
 			nextPort = port + 1

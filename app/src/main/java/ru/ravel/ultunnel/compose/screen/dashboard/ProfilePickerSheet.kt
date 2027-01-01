@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -41,12 +41,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import ru.ravel.ultunnel.R
 import ru.ravel.ultunnel.compose.screen.rating.ServerMeasurementControls
@@ -66,6 +71,8 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 fun ProfilePickerSheet(
     profiles: List<Profile>,
     selectedProfileId: Long,
+    autoBestServer: Boolean,
+    onBestProfileSelected: () -> Unit,
     onProfileSelected: (Profile) -> Unit,
     onProfileMove: (Int, Int) -> Unit,
     onDismiss: () -> Unit,
@@ -223,35 +230,85 @@ fun ProfilePickerSheet(
             val lazyListState = rememberLazyListState()
             val reorderableLazyListState =
                 rememberReorderableLazyListState(lazyListState) { from, to ->
-                    onProfileMove(from.index, to.index)
+                    // The first list item is the automatic selection action.
+                    if (from.index > 0 && to.index > 0) {
+                        onProfileMove(from.index - 1, to.index - 1)
+                    }
+                }
+            val listScrollBoundary = remember {
+                object : NestedScrollConnection {
+                    // Keep gestures that start in the list from dragging the sheet at its edges.
+                    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
+                        Offset(0f, available.y)
+
+                    override suspend fun onPostFling(consumed: Velocity, available: Velocity) =
+                        Velocity(0f, available.y)
+                }
+            }
+
+            LazyColumn(
+                state = lazyListState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 100.dp, max = 400.dp)
+                    .padding(horizontal = 16.dp)
+                    .nestedScroll(listScrollBoundary),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                item(key = "best-profile") {
+                    Surface(
+                        onClick = {
+                            onBestProfileSelected()
+                            onDismiss()
+                        },
+                        enabled = profiles.isNotEmpty() && !rating.running,
+                        shape = RoundedCornerShape(8.dp),
+                        color = profileRowColor(autoBestServer),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.best_profile),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (autoBestServer) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = stringResource(R.string.best_profile_description),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                )
+                            }
+                            ProfileSelectionMark(autoBestServer)
+                        }
+                    }
                 }
 
-            if (filteredProfiles.isEmpty() && normalizedQuery.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.nothing_found),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 24.dp),
-                )
-            } else {
-                LazyColumn(
-                    state = lazyListState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 100.dp, max = 400.dp)
-                        .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    itemsIndexed(filteredProfiles, key = { _, profile -> profile.id }) { _, profile ->
+                if (filteredProfiles.isEmpty() && normalizedQuery.isNotEmpty()) {
+                    item(key = "nothing-found") {
+                        Text(
+                            text = stringResource(R.string.nothing_found),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(8.dp, 24.dp),
+                        )
+                    }
+                } else {
+                    items(filteredProfiles, key = { profile -> profile.id }) { profile ->
                         ReorderableItem(
                             reorderableLazyListState,
                             key = profile.id,
                         ) { isDragging ->
                             ProfilePickerRow(
                                 profile = profile,
-                                isSelected = profile.id == selectedProfileId,
+                                isSelected = !autoBestServer && profile.id == selectedProfileId,
                                 isDragging = isDragging,
                                 enabled = !rating.running,
                                 measurement = measurements[profile.id],
@@ -302,27 +359,7 @@ private fun ProfilePickerRow(
         enabled = enabled,
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(8.dp),
-        color = when {
-            isDragging -> MaterialTheme.colorScheme.tertiaryContainer
-            isSelected -> if (isSystemInDarkTheme()) {
-                lerp(
-                    MaterialTheme.colorScheme.surfaceContainerLow,
-                    MaterialTheme.colorScheme.surfaceContainerHigh,
-                    0.5f,
-                )
-            } else {
-                MaterialTheme.colorScheme.surfaceDim
-            }
-            else -> if (isSystemInDarkTheme()) {
-                lerp(
-                    MaterialTheme.colorScheme.surfaceContainerLow,
-                    MaterialTheme.colorScheme.surfaceContainerHigh,
-                    0.35f,
-                )
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-            }
-        },
+        color = profileRowColor(isSelected, isDragging),
         tonalElevation = animatedElevation.dp,
     ) {
         Row(
@@ -359,20 +396,45 @@ private fun ProfilePickerRow(
 
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (isSelected) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                } else {
-                    Spacer(modifier = Modifier.size(24.dp))
-                }
-            }
+            ProfileSelectionMark(isSelected)
         }
     }
 }
+
+@Composable
+private fun ProfileSelectionMark(isSelected: Boolean) {
+    if (isSelected) {
+        Icon(
+            imageVector = Icons.Default.Check,
+            contentDescription = null,
+            modifier = Modifier.size(24.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+    } else {
+        Spacer(modifier = Modifier.size(24.dp))
+    }
+}
+
+@Composable
+private fun profileRowColor(isSelected: Boolean, isDragging: Boolean = false) =
+    when {
+        isDragging -> MaterialTheme.colorScheme.tertiaryContainer
+        isSelected -> if (isSystemInDarkTheme()) {
+            lerp(
+                MaterialTheme.colorScheme.surfaceContainerLow,
+                MaterialTheme.colorScheme.surfaceContainerHigh,
+                0.5f,
+            )
+        } else {
+            MaterialTheme.colorScheme.surfaceDim
+        }
+        else -> if (isSystemInDarkTheme()) {
+            lerp(
+                MaterialTheme.colorScheme.surfaceContainerLow,
+                MaterialTheme.colorScheme.surfaceContainerHigh,
+                0.35f,
+            )
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        }
+    }

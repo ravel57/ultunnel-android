@@ -20,13 +20,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FilterAlt
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -40,7 +39,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,15 +50,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import ru.ravel.ultunnel.R
-import ru.ravel.ultunnel.compose.theme.LocalStatusColors
 import ru.ravel.ultunnel.compose.topbar.LocalScaffoldPadding
 import ru.ravel.ultunnel.compose.topbar.OverrideTopBar
 import ru.ravel.ultunnel.database.Settings
-import ru.ravel.ultunnel.utils.HookModuleUpdateNotifier
-import ru.ravel.ultunnel.utils.HookStatusClient
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import kotlinx.coroutines.launch
 import ru.ravel.ultunnel.compose.navigation.Screen
+import ru.ravel.ultunnel.utils.DeviceLicense
 import ru.ravel.ultunnel.utils.ProfileConfigsUpdater
 
 
@@ -75,19 +71,69 @@ fun SettingsScreen(navController: NavController, showStartFab: Boolean = false) 
 
 	val context = LocalContext.current
 	val scope = rememberCoroutineScope()
-	val hookStatus by HookStatusClient.status.collectAsState()
-	val hasPendingPrivilegeDowngrade = HookModuleUpdateNotifier.isDowngrade(hookStatus)
-	val hasPendingPrivilegeUpdate = HookModuleUpdateNotifier.isUpgrade(hookStatus)
 	// Ключ доступа (как в старом коде: хранится в Settings.accessKey)
 	var accessKey by remember { mutableStateOf(Settings.accessKey) }
+	var refreshingProfiles by remember { mutableStateOf(false) }
 	val appUpdate by UltunnelUpdater.state.collectAsState()
+	var licenseOpen by remember { mutableStateOf(false) }
+	var license by remember { mutableStateOf<DeviceLicense.Status?>(null) }
+	var licenseError by remember { mutableStateOf<String?>(null) }
+	var licenseBusy by remember { mutableStateOf(false) }
+	var revokeDevice by remember { mutableStateOf<DeviceLicense.Device?>(null) }
 
-	LaunchedEffect(Unit) {
-		HookStatusClient.refresh()
+	fun loadLicense(revoke: String? = null) {
+		val key = accessKey.trim()
+		if (key.isEmpty() || licenseBusy) return
+		licenseBusy = true
+		licenseError = null
+		scope.launch {
+			runCatching { DeviceLicense.status(context, key, revoke) }
+				.onSuccess { license = it }
+				.onFailure { licenseError = it.message }
+			licenseBusy = false
+		}
+	}
+
+	if (licenseOpen) {
+		AlertDialog(
+			onDismissRequest = { licenseOpen = false },
+			title = { Text(stringResource(R.string.license_title)) },
+			text = {
+				Column(Modifier.verticalScroll(rememberScrollState())) {
+					val status = license
+					if (status != null) {
+						Text(stringResource(R.string.license_count, status.used, status.limit))
+						status.devices.forEach { device ->
+							ListItem(
+								headlineContent = { Text(device.platform) },
+								supportingContent = { Text(if (device.current) stringResource(R.string.license_current) else device.activatedAt.take(10)) },
+								trailingContent = {
+									TextButton(enabled = !licenseBusy && status.devices.any { it.current }, onClick = { revokeDevice = device }) {
+										Text(stringResource(if (device.revocationPending) R.string.license_pending else R.string.license_revoke))
+									}
+								},
+							)
+						}
+					}
+					if (licenseBusy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+					if (accessKey.isBlank()) Text(stringResource(R.string.profiles_updater_enter_key))
+					licenseError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+				}
+			},
+			confirmButton = { TextButton(onClick = { licenseOpen = false }) { Text(stringResource(android.R.string.ok)) } },
+		)
+	}
+	revokeDevice?.let { device ->
+		AlertDialog(
+			onDismissRequest = { revokeDevice = null },
+			title = { Text(stringResource(R.string.license_revoke_confirm)) },
+			confirmButton = { TextButton(onClick = { revokeDevice = null; loadLicense(device.id) }) { Text(stringResource(R.string.license_revoke)) } },
+			dismissButton = { TextButton(onClick = { revokeDevice = null }) { Text(stringResource(android.R.string.cancel)) } },
+		)
 	}
 
 	val scaffoldPadding = LocalScaffoldPadding.current
-	val bottomPadding = if (showStartFab) 112.dp else 8.dp
+	val bottomPadding = if (showStartFab) 140.dp else 8.dp
 
 	Column(
 		modifier =
@@ -130,21 +176,37 @@ fun SettingsScreen(navController: NavController, showStartFab: Boolean = false) 
 				Spacer(Modifier.height(12.dp))
 
 				Button(
-				onClick = {
-					scope.launch {
-						if (Settings.accessKey.isBlank()) return@launch
-						ProfileConfigsUpdater.refreshProfiles(context)
-						navController.navigate(Screen.Dashboard.route) {
-							popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-							launchSingleTop = true
-							restoreState = true
+					enabled = !refreshingProfiles,
+					onClick = {
+						refreshingProfiles = true
+						scope.launch {
+							try {
+								if (!ProfileConfigsUpdater.refreshProfiles(context)) return@launch
+								navController.navigate(Screen.Dashboard.route) {
+									popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+									launchSingleTop = true
+									restoreState = true
+								}
+							} finally {
+								refreshingProfiles = false
+							}
 						}
-					}
-				},
-				modifier = Modifier.fillMaxWidth(),
+					},
+					modifier = Modifier.fillMaxWidth(),
 				) {
-					Text(stringResource(R.string.refresh_configs))
+					Text(stringResource(if (refreshingProfiles) R.string.profiles_updating else R.string.refresh_configs))
 				}
+
+				ListItem(
+					headlineContent = { Text(stringResource(R.string.license_title)) },
+					modifier = Modifier.clickable {
+						license = null
+						licenseError = null
+						licenseOpen = true
+						loadLicense()
+					},
+					colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+				)
 
 				ListItem(
 					headlineContent = {
@@ -204,50 +266,6 @@ fun SettingsScreen(navController: NavController, showStartFab: Boolean = false) 
 				ListItem(
 					headlineContent = {
 						Text(
-							stringResource(R.string.core),
-							style = MaterialTheme.typography.bodyLarge,
-						)
-					},
-					leadingContent = {
-						Icon(
-							imageVector = Icons.Outlined.Settings,
-							contentDescription = null,
-							tint = MaterialTheme.colorScheme.primary,
-						)
-					},
-					modifier =
-						Modifier
-							.clickable { navController.navigate("settings/core") },
-					colors =
-						ListItemDefaults.colors(
-							containerColor = Color.Transparent,
-						),
-				)
-
-				ListItem(
-					headlineContent = {
-						Text(
-							stringResource(R.string.service),
-							style = MaterialTheme.typography.bodyLarge,
-						)
-					},
-					leadingContent = {
-						Icon(
-							imageVector = Icons.Outlined.Tune,
-							contentDescription = null,
-							tint = MaterialTheme.colorScheme.primary,
-						)
-					},
-					modifier = Modifier.clickable { navController.navigate("settings/service") },
-					colors =
-						ListItemDefaults.colors(
-							containerColor = Color.Transparent,
-						),
-				)
-
-				ListItem(
-					headlineContent = {
-						Text(
 							stringResource(R.string.profile_override),
 							style = MaterialTheme.typography.bodyLarge,
 						)
@@ -285,37 +303,6 @@ fun SettingsScreen(navController: NavController, showStartFab: Boolean = false) 
 					},
 					modifier = Modifier.clickable { navController.navigate("settings/routing") },
 					colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-				)
-
-				ListItem(
-					headlineContent = {
-						Text(
-							stringResource(R.string.privilege_settings),
-							style = MaterialTheme.typography.bodyLarge,
-						)
-					},
-					leadingContent = {
-						Icon(
-							imageVector = Icons.Outlined.AdminPanelSettings,
-							contentDescription = null,
-							tint = MaterialTheme.colorScheme.primary,
-						)
-					},
-					trailingContent = {
-						if (hasPendingPrivilegeDowngrade) {
-							Badge(containerColor = MaterialTheme.colorScheme.error)
-						} else if (hasPendingPrivilegeUpdate) {
-							Badge(containerColor = LocalStatusColors.current.medium)
-						}
-					},
-					modifier =
-						Modifier
-							.clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
-							.clickable { navController.navigate("settings/privilege") },
-					colors =
-						ListItemDefaults.colors(
-							containerColor = Color.Transparent,
-						),
 				)
 			}
 		}

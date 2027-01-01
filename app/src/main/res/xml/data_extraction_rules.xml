@@ -7,9 +7,6 @@
         <include
             domain="database"
             path="settings.db" />
-        <include
-            domain="file"
-            path="configs" />
     </cloud-backup>
     <device-transfer>
         <include
@@ -18,8 +15,5 @@
         <include
             domain="database"
             path="settings.db" />
-        <include
-            domain="file"
-            path="configs" />
     </device-transfer>
 </data-extraction-rules>

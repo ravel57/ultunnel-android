@@ -78,13 +78,17 @@ object Settings {
 	var autoRecoveryEnabled by dataStore.boolean(SettingsKey.AUTO_RECOVERY_ENABLED) { true }
 	var autoRedirect by dataStore.boolean(SettingsKey.AUTO_REDIRECT) { false }
 	var perAppProxyEnabled by dataStore.boolean(SettingsKey.PER_APP_PROXY_ENABLED) { false }
-	var perAppProxyMode by dataStore.int(SettingsKey.PER_APP_PROXY_MODE) { PER_APP_PROXY_EXCLUDE }
+	var perAppProxyMode by dataStore.int(SettingsKey.PER_APP_PROXY_MODE) {
+		// Old app lists without a stored mode were exclusion lists.
+		if (perAppProxyList.isEmpty()) PER_APP_PROXY_INCLUDE else PER_APP_PROXY_EXCLUDE
+	}
 	var perAppProxyList by dataStore.stringSet(SettingsKey.PER_APP_PROXY_LIST) { emptySet() }
 	var perAppProxyManagedMode by dataStore.boolean(SettingsKey.PER_APP_PROXY_MANAGED_MODE) { false }
 	var perAppProxyManagedList by dataStore.stringSet(SettingsKey.PER_APP_PROXY_MANAGED_LIST) { emptySet() }
 
 	const val PACKAGE_QUERY_MODE_SHIZUKU = "SHIZUKU"
 	const val PACKAGE_QUERY_MODE_ROOT = "ROOT"
+	const val PACKAGE_QUERY_MODE_VISIBLE = "VISIBLE"
 	var perAppProxyPackageQueryMode by dataStore.string(SettingsKey.PER_APP_PROXY_PACKAGE_QUERY_MODE) { PACKAGE_QUERY_MODE_SHIZUKU }
 
 	fun getEffectivePerAppProxyMode(): Int = if (perAppProxyManagedMode) {
@@ -182,6 +186,8 @@ object Settings {
 	var resumeVpnAfterUpdate by dataStore.boolean(SettingsKey.RESUME_VPN_AFTER_UPDATE) { false }
 
 	/** versionCode при прошлом запуске — чтобы сообщить об успешном обновлении. */
+	var welcomeCompleted by dataStore.boolean(SettingsKey.WELCOME_COMPLETED)
+	var anonymousDataConsent by dataStore.boolean(SettingsKey.ANONYMOUS_DATA_CONSENT)
 	var lastRunVersionCode by dataStore.int(SettingsKey.LAST_RUN_VERSION_CODE) { 0 }
 
 	fun serviceClass(): Class<*> = when (serviceMode) {

@@ -4,11 +4,14 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,11 +19,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.json.JSONArray
 import org.json.JSONObject
+import ru.ravel.ultunnel.bg.DefaultNetworkMonitor
 import ru.ravel.ultunnel.database.ProfileManager
 import ru.ravel.ultunnel.database.Settings
 import ru.ravel.ultunnel.utils.CheckServiceRunner
+import ru.ravel.ultunnel.utils.OlcrtcDocumentClient
 import ru.ravel.ultunnel.utils.ProfileCheckConfigBuilder
 import ru.ravel.ultunnel.utils.ProfileRanking
 import kotlin.math.ln
@@ -107,6 +113,7 @@ object ServerRatingManager {
 	data class State(
 		val loaded: Boolean = false,
 		val running: Boolean = false,
+		val stopping: Boolean = false,
 		val mode: Mode? = null,
 		val results: List<ServerMeasurement> = emptyList(),
 		val lastRunAt: Long? = null,
@@ -142,20 +149,21 @@ object ServerRatingManager {
 		}
 	}
 
+	@Synchronized
 	fun start(mode: Mode, selectedProfileIds: Set<Long>? = null) {
 		if (_state.value.running || CheckServiceRunner.busy.value) {
 			_state.update { it.copy(error = if (it.running) null else ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.rating_wait_profile_check)) }
 			return
 		}
 		_state.update { it.copy(running = true, mode = mode, error = null) }
-		job = scope.launch {
+		job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
 			try {
+				yield()
 				measure(mode, selectedProfileIds)
 			} finally {
 				withContext(NonCancellable) {
 					_state.update { current ->
 						current.copy(
-							running = false,
 							results = current.results.map {
 								if (it.state == MeasureState.Measuring) {
 									// Прервано: возвращаем «готово», если пинг уже есть.
@@ -170,8 +178,12 @@ object ServerRatingManager {
 							},
 						)
 					}
-					persist()
-					updateRanking()
+					try {
+						persist()
+						updateRanking()
+					} finally {
+						_state.update { it.copy(running = false, stopping = false) }
+					}
 				}
 			}
 		}
@@ -183,10 +195,23 @@ object ServerRatingManager {
 			.filter { it.state == MeasureState.Done && it.score != null }
 			.sortedWith(serverRatingOrder)
 			.map { it.name }
-		if (ranked.isNotEmpty()) runCatching { ProfileRanking.update(ranked) }
+		runCatching { ProfileRanking.update(ranked) }
 	}
 
+	/** Uses the existing rating, or measures ping in the application-owned scope. */
+	suspend fun bestProfileOrMeasure(): ru.ravel.ultunnel.database.Profile? {
+		val profiles = ProfileManager.list()
+		if (profiles.isEmpty()) return null
+		ru.ravel.ultunnel.utils.ProfileRanking.best(profiles)?.let { return it }
+		start(Mode.Ping)
+		job?.join()
+		return ru.ravel.ultunnel.utils.ProfileRanking.best(ProfileManager.list())
+	}
+
+	@Synchronized
 	fun cancel() {
+		if (!_state.value.running || _state.value.stopping) return
+		_state.update { it.copy(stopping = true) }
 		job?.cancel()
 	}
 
@@ -226,7 +251,11 @@ object ServerRatingManager {
 		}
 
 		try {
-			val config = ProfileCheckConfigBuilder.build(profiles)
+			val context = currentCoroutineContext()
+			OlcrtcDocumentClient.refreshProfiles(profiles, DefaultNetworkMonitor.defaultNetwork)
+			context.ensureActive()
+			val config = ProfileCheckConfigBuilder.build(profiles, context::ensureActive)
+			context.ensureActive()
 			config.errors.forEach { (id, message) -> fail(id, message) }
 			if (config.content == null) return
             val panelSnis = IperfSessionEndpoint.siblingSnis(profiles.map { it.name to config.panelSNIs[it.id] })
@@ -251,7 +280,7 @@ object ServerRatingManager {
 							config.panelSNIs[item.profileId] ?: panelSnis[IperfSessionEndpoint.serverKey(item.name)])
 					}
 				}
-				// До выхода из run: при восстановлении VPN автовыбор уже увидит новый рейтинг.
+				// Сохраняем рейтинг до завершения проверки.
 				updateRanking()
 			}
 		} catch (e: CancellationException) {
@@ -307,7 +336,7 @@ object ServerRatingManager {
 		try {
 			val result = withTimeout(SPEED_TIMEOUT_MS.milliseconds) {
 				ServerSpeedTester.measureSpeed(port, IperfSessionEndpoint.resolve(baseUrl, subscriptionUrl, sni)) { direction, mbps ->
-					update(id) {
+					if (!_state.value.stopping) update(id) {
 						copy(
 							phase = if (direction == ServerSpeedTester.Direction.Download) MeasurePhase.Download else MeasurePhase.Upload,
 							liveMbps = mbps,

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -19,13 +18,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AppShortcut
 import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material.icons.outlined.Route
-import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,7 +53,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.navigation.NavController
 import ru.ravel.ultunnel.R
-import ru.ravel.ultunnel.bg.RootClient
 import ru.ravel.ultunnel.compose.base.UiEvent
 import ru.ravel.ultunnel.compose.base.rememberApplyServiceChangeNotifier
 import ru.ravel.ultunnel.compose.screen.profileoverride.PerAppProxyScanner
@@ -93,9 +88,8 @@ fun ProfileOverrideScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var autoRedirect by remember { mutableStateOf(Settings.autoRedirect) }
     var perAppProxyEnabled by remember { mutableStateOf(Settings.perAppProxyEnabled) }
-    var managedModeEnabled by remember { mutableStateOf(Settings.perAppProxyManagedMode) }
+    val managedModeEnabled = remember { Settings.perAppProxyManagedMode }
     var isScanning by remember { mutableStateOf(false) }
     val notifyApplyChange = rememberApplyServiceChangeNotifier(serviceStatus)
 
@@ -124,6 +118,7 @@ fun ProfileOverrideScreen(
     val showModeSelector = PackageQueryManager.showModeSelector
     var packageQueryMode by remember { mutableStateOf(Settings.perAppProxyPackageQueryMode) }
     val useRootMode = packageQueryMode == Settings.PACKAGE_QUERY_MODE_ROOT
+    val useVisibleApps = packageQueryMode == Settings.PACKAGE_QUERY_MODE_VISIBLE
 
     val isShizukuInstalled by PackageQueryManager.shizukuInstalled.collectAsState()
     val isShizukuBinderReady by PackageQueryManager.shizukuBinderReady.collectAsState()
@@ -159,10 +154,10 @@ fun ProfileOverrideScreen(
     }
 
     // Auto-disable per-app proxy if Shizuku authorization is revoked (only when using Shizuku mode)
-    LaunchedEffect(isShizukuAvailable, useRootMode, isShizukuStateInitialized, perAppProxyEnabled, showModeSelector) {
+    LaunchedEffect(isShizukuAvailable, useRootMode, useVisibleApps, isShizukuStateInitialized, perAppProxyEnabled, showModeSelector) {
         if (
             showModeSelector &&
-            !useRootMode &&
+            !useRootMode && !useVisibleApps &&
             isShizukuStateInitialized &&
             perAppProxyEnabled &&
             !PackageQueryManager.isShizukuAvailable()
@@ -203,83 +198,9 @@ fun ProfileOverrideScreen(
                 bottom = scaffoldPadding.calculateBottomPadding() + 8.dp,
             ),
     ) {
-        // Card 1: Auto Redirect
-        Card(
-            modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            colors =
-            CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            ),
-        ) {
-            ListItem(
-                headlineContent = {
-                    Text(
-                        stringResource(R.string.auto_redirect),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                },
-                supportingContent = {
-                    Text(
-                        stringResource(R.string.auto_redirect_description),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                },
-                leadingContent = {
-                    Icon(
-                        imageVector = Icons.Outlined.Route,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                },
-                trailingContent = {
-                    Switch(
-                        checked = autoRedirect,
-                        onCheckedChange = { checked ->
-                            if (checked && !autoRedirect) {
-                                scope.launch {
-                                    val hasRoot = RootClient.checkRootAvailable()
-                                    if (hasRoot) {
-                                        autoRedirect = true
-                                        withContext(Dispatchers.IO) {
-                                            Settings.autoRedirect = true
-                                        }
-                                        notifyApplyChange(UiEvent.ApplyServiceChange.Mode.Reload)
-                                    } else {
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.root_access_required),
-                                            Toast.LENGTH_LONG,
-                                        ).show()
-                                    }
-                                }
-                            } else if (!checked) {
-                                autoRedirect = false
-                                scope.launch(Dispatchers.IO) {
-                                    Settings.autoRedirect = false
-                                    withContext(Dispatchers.Main) {
-                                        notifyApplyChange(UiEvent.ApplyServiceChange.Mode.Reload)
-                                    }
-                                }
-                            }
-                        },
-                    )
-                },
-                modifier = Modifier.clip(RoundedCornerShape(12.dp)),
-                colors =
-                ListItemDefaults.colors(
-                    containerColor = Color.Transparent,
-                ),
-            )
-        }
-
         // Section: Per-App Proxy
         val canUsePerAppProxy = if (showModeSelector) {
-            if (useRootMode) true else isShizukuAvailable
+            useRootMode || useVisibleApps || isShizukuAvailable
         } else {
             true
         }
@@ -320,7 +241,11 @@ fun ProfileOverrideScreen(
                         },
                         supportingContent = {
                             Text(
-                                if (useRootMode) "ROOT" else "Shizuku",
+                                when {
+                                    useRootMode -> "ROOT"
+                                    useVisibleApps -> stringResource(R.string.welcome_visible_apps)
+                                    else -> "Shizuku"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = if (modeEnabled) {
                                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -379,7 +304,7 @@ fun ProfileOverrideScreen(
                         Switch(
                             checked = perAppProxyEnabled,
                             onCheckedChange = { checked ->
-                                if (checked && showModeSelector) {
+                                if (checked && showModeSelector && !useVisibleApps) {
                                     if (useRootMode) {
                                         showRootDialog = true
                                     } else {
@@ -461,65 +386,6 @@ fun ProfileOverrideScreen(
                         Modifier.clickable(enabled = manageEnabled) {
                             navController.navigate("settings/profile_override/manage")
                         },
-                        colors =
-                        ListItemDefaults.colors(
-                            containerColor = Color.Transparent,
-                        ),
-                    )
-
-                    // Managed Mode toggle
-                    ListItem(
-                        headlineContent = {
-                            Text(
-                                stringResource(R.string.per_app_proxy_managed_mode),
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                        },
-                        supportingContent = {
-                            Text(
-                                stringResource(R.string.per_app_proxy_managed_mode_description),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
-                        },
-                        leadingContent = {
-                            Icon(
-                                imageVector = Icons.Outlined.SmartToy,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        },
-                        trailingContent = {
-                            if (isScanning) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(24.dp),
-                                    strokeWidth = 2.dp,
-                                )
-                            } else {
-                                Switch(
-                                    checked = managedModeEnabled,
-                                    onCheckedChange = { checked ->
-                                        if (checked) {
-                                            managedModeEnabled = true
-                                            scope.launch(Dispatchers.IO) {
-                                                Settings.perAppProxyManagedMode = true
-                                            }
-                                            scanAndSaveManagedList(shouldNotify = true)
-                                        } else {
-                                            managedModeEnabled = false
-                                            scope.launch(Dispatchers.IO) {
-                                                Settings.perAppProxyManagedMode = false
-                                                withContext(Dispatchers.Main) {
-                                                    notifyApplyChange(UiEvent.ApplyServiceChange.Mode.Reload)
-                                                }
-                                            }
-                                        }
-                                    },
-                                )
-                            }
-                        },
-                        modifier = Modifier.clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)),
                         colors =
                         ListItemDefaults.colors(
                             containerColor = Color.Transparent,
@@ -668,6 +534,22 @@ fun ProfileOverrideScreen(
                 },
                 text = {
                     Column {
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.welcome_visible_apps)) },
+                            leadingContent = {
+                                RadioButton(
+                                    selected = useVisibleApps,
+                                    onClick = null,
+                                )
+                            },
+                            modifier = Modifier.clickable {
+                                packageQueryMode = Settings.PACKAGE_QUERY_MODE_VISIBLE
+                                PackageQueryManager.setQueryMode(packageQueryMode)
+                                Settings.perAppProxyPackageQueryMode = packageQueryMode
+                                showModeDialog = false
+                            },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        )
                         ListItem(
                             headlineContent = { Text("Shizuku") },
                             leadingContent = {

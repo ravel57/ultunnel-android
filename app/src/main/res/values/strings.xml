@@ -56,7 +56,7 @@
     <string name="title_app_settings">App</string>
     <string name="title_new_profile">New Profile</string>
     <string name="title_edit_profile">Edit Profile</string>
-    <string name="title_edit_configuration">Edit Configuration</string>
+    <string name="title_edit_configuration">Edit profile contents</string>
     <string name="title_groups">Groups</string>
     <string name="title_debug">Debug</string>
     <string name="title_connections">Connections</string>
@@ -95,6 +95,10 @@
     <string name="connection_empty_active">No active connections</string>
     <string name="connection_empty_closed">No closed connections</string>
     <string name="connection_empty_search">No matching connections</string>
+    <string name="connection_sort_name">Alphabetical</string>
+    <string name="connection_route_all">All routes</string>
+    <string name="connection_route_proxy">Via VPN</string>
+    <string name="connection_route_direct">Direct</string>
     <string name="connection_sort_date">Date</string>
     <string name="connection_sort_traffic">Traffic</string>
     <string name="connection_sort_traffic_total">Total Traffic</string>
@@ -136,8 +140,8 @@
     <string name="update_profile">Update profile</string>
     <string name="import_remote_profile">Import remote profile</string>
     <string name="import_remote_profile_message">Are you sure to import remote profile %1$s? You will connect to %2$s to download the configuration.</string>
-    <string name="import_from_file_description">Import configuration from a local file</string>
-    <string name="scan_qr_code_description">Scan a configuration QR code</string>
+    <string name="import_from_file_description">Import a profile from a local file</string>
+    <string name="scan_qr_code_description">Scan a profile QR code</string>
     <string name="create_new_profile_description">Create a new profile from scratch</string>
     <string name="icloud_profile_unsupported">iCloud profile is not supported on current platform</string>
     <string name="profile_name">Name</string>
@@ -163,14 +167,14 @@
     <string name="profile_add_import_file">Import from file</string>
     <string name="profile_add_scan_qr_code">Scan QR code</string>
     <string name="profile_add_create_manually">Create Manually</string>
-    <string name="profile_override">Split Routing</string>
+    <string name="profile_override">Choose apps for VPN</string>
     <string name="basic_information">Basic Information</string>
-    <string name="remote_configuration">Remote Configuration</string>
+    <string name="remote_configuration">Remote profile</string>
     <string name="last_updated_format">Last updated: %s</string>
     <string name="content">Content</string>
     <string name="json_viewer">JSON Viewer</string>
     <string name="json_editor">JSON Editor</string>
-    <string name="view_configuration">View Configuration</string>
+    <string name="view_configuration">View profile contents</string>
     <string name="save_as_file">Save As File</string>
     <string name="share_as_file">Share As File</string>
     <string name="save_content_json">Save Content JSON File</string>
@@ -408,8 +412,8 @@
     <!-- Success Messages -->
     <string name="success_profile_saved">Profile saved successfully</string>
     <string name="success_logs_saved">Logs saved successfully</string>
-    <string name="success_configuration_saved">Configuration saved</string>
-    <string name="success_configuration_exported">Configuration exported successfully</string>
+    <string name="success_configuration_saved">Profile saved</string>
+    <string name="success_configuration_exported">Profile exported</string>
     <string name="copied_to_clipboard">Copied to clipboard</string>
 
     <!-- Toast Messages -->
@@ -825,7 +829,7 @@
     <string name="server_rating_ping_only">Ping</string>
     <string name="server_rating_full">Ping + speed</string>
     <string name="server_rating_stop">Stop</string>
-    <string name="server_rating_hint">Each server is measured through its own tunnel: ping is the round trip through the server, speed is an iperf3 test to the server itself. The VPN is paused while measuring and restored afterwards.</string>
+    <string name="server_rating_hint">Each server is measured through its own tunnel: ping is the round trip through the server, speed is an iperf3 test to the server itself. Your current VPN connection stays active during the test.</string>
     <string name="server_rating_progress">Measured %1$d of %2$d</string>
     <string name="server_rating_last_run">Last run: %s</string>
     <string name="server_rating_best">Best server</string>
@@ -851,9 +855,9 @@
     <string name="server_rating_selected_toast">Selected %s</string>
     <string name="server_rating_score_hint" formatted="false">Rating: ping 40%, download 40%, upload 20%. Speed is measured through the tunnel to the VPN server.</string>
     <string name="server_rating_working">Working: %1$d of %2$d</string>
-    <string name="routing_title">Routing</string>
+    <string name="routing_title">Set up VPN for websites</string>
     <string name="routing_summary">Local network, domains, import and export</string>
-    <string name="routing_bypass_lan">Local network bypasses VPN</string>
+    <string name="routing_bypass_lan">Access devices on the local network</string>
     <string name="routing_bypass_lan_description">Private addresses (192.168.x.x, 10.x.x.x, 172.16–31.x.x) go directly, so printers, NAS and the router keep working.</string>
     <string name="routing_domain_split">Only selected domains through VPN</string>
     <string name="routing_domain_split_description">Everything else goes directly. Off: all traffic goes through VPN except the \"Bypass VPN\" list.</string>
@@ -924,29 +928,32 @@
     <!-- ULtunnel localized strings -->
     <string name="access_key_title">Access key</string>
     <string name="access_key_hint">Enter key</string>
-    <string name="refresh_configs">Refresh configs</string>
+    <string name="refresh_configs">Refresh profiles</string>
     <string name="error_file_too_large">File is too large</string>
     <string name="error_refresh_profiles_generic">Failed to refresh profiles</string>
     <string name="error_wait_server_rating">Wait for server rating to finish</string>
-    <string name="profile_check_preparing">Preparing config…</string>
+    <string name="profile_check_preparing">Preparing profile…</string>
     <string name="profile_check_checking">Checking…</string>
     <string name="profile_check_working_ip">Working, IP: %1$s</string>
     <string name="profile_check_no_response_seconds">No response in %1$s s</string>
-    <string name="profile_check_not_working">Config is not working</string>
+    <string name="profile_check_not_working">Profile is unavailable</string>
     <string name="profile_check_service_failed">Check service failed to start</string>
     <string name="profile_check_ipinfo_http">ipinfo.io/ip returned HTTP %1$d</string>
     <string name="profile_check_ipinfo_empty">ipinfo.io/ip returned an empty IP</string>
     <string name="profile_check_service_label">Checking profiles</string>
     <string name="check_runner_busy">Server check is already in progress</string>
     <string name="check_runner_no_profiles">No profiles to check</string>
-    <string name="check_runner_vpn_stop_timeout">VPN did not stop within %1$d s. Current status: %2$s</string>
     <string name="check_runner_start_timeout">Check service did not start within %1$d s</string>
     <string name="config_builder_error">Config error: %1$s</string>
     <string name="config_builder_duplicate_tag">Duplicate outbound/endpoint tag</string>
     <string name="config_builder_no_outbounds">Profile has no outbounds</string>
     <string name="config_builder_cyclic_dep">Cyclic dependency: %1$s</string>
     <string name="config_builder_missing_dep">Dependency not found: %1$s</string>
-    <string name="config_builder_wg_peer_missing">Missing WireGuard/AmneziaWG peer address or port; refresh configs from admin panel</string>
+    <string name="config_builder_wg_peer_missing">Missing WireGuard/AmneziaWG peer address or port; refresh profiles from the admin panel</string>
+    <string name="profiles_updating">Refreshing profiles…</string>
+    <string name="profiles_updater_timeout">The server is taking longer than expected to prepare VPN profiles. Try again.</string>
+    <string name="profiles_updater_node_error">VPN node %1$s did not confirm the update.</string>
+    <string name="profiles_updater_gateway_error">A VPN node or the gateway did not respond (HTTP 502).</string>
     <string name="profiles_updater_enter_key">Enter access key in settings</string>
     <string name="profiles_updater_updated">Profiles updated</string>
     <string name="profiles_updater_unchanged">Server list has not changed</string>
@@ -1015,5 +1022,27 @@
     <string name="select_all">Select all</string>
     <string name="clear_selection">Clear all</string>
     <string name="nothing_found">Nothing found</string>
+    <string name="best_profile">Best profile</string>
+    <string name="best_profile_description">Automatically selects the best server. Checks ping in the background when no rating is available.</string>
+    <string name="app_section_privacy">Privacy</string>
+    <string name="anonymous_data_consent_title">Allow sending anonymous data</string>
+    <string name="anonymous_data_consent_description">Your preference is saved on this device. Details about the data will be provided before sending is enabled.</string>
+    <string name="welcome_title">Welcome to ULtunnel</string>
+    <string name="welcome_continue">Continue</string>
+    <string name="welcome_back">Back</string>
+    <string name="welcome_visible_apps">Visible apps</string>
+    <string name="welcome_apps_load_failed">Could not load the app list. You can set this up later in Settings.</string>
+    <string name="welcome_no_apps">No apps available to select.</string>
+    <string name="welcome_continue_with_apps">Continue (%1$d)</string>
+    <string name="welcome_skip">Skip</string>
+    <string name="license_title">License</string>
+    <string name="license_count">Activations: %1$d of %2$d</string>
+    <string name="license_current">This device</string>
+    <string name="license_revoke">Revoke</string>
+    <string name="license_pending">Retry revocation</string>
+    <string name="license_revoke_confirm">Revoke this device’s VPN access?</string>
+    <string name="license_limit">All activation slots are in use. Revoke a device to free a slot.</string>
+    <string name="license_revoked">VPN access for this device has been revoked.</string>
+    <string name="license_unavailable">Device identity is unavailable.</string>
 </resources>
 

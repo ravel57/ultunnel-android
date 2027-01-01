@@ -36,6 +36,11 @@ object MobileProfileConfig {
         return type
     }
 
+    fun isOlcrtc(config: JSONObject): Boolean = protocol(config) == "olcrtc"
+
+    fun isOlcrtc(configJson: String): Boolean =
+        runCatching { isOlcrtc(JSONObject(configJson)) }.getOrDefault(false)
+
     private fun JSONArray?.objects(): List<JSONObject> =
         if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 }

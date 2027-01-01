@@ -7,8 +7,5 @@
     <include
         domain="database"
         path="settings.db" />
-    <include
-        domain="file"
-        path="configs" />
 
 </full-backup-content>

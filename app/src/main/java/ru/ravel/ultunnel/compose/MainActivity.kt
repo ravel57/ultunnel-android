@@ -223,6 +223,8 @@ class MainActivity :
 		}
 	private val pendingNavigationRoute = mutableStateOf<String?>(null)
 
+	private var showWelcome by mutableStateOf(false)
+
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		ConfigurationCompat.getLocales(resources.configuration)[0]?.let { locale ->
@@ -236,6 +238,7 @@ class MainActivity :
 
 		lifecycleScope.launch {
 			Settings.dataStore.initialize()
+			showWelcome = Application.application.needsWelcome()
 		connection.reconnect()
 			RemoteControlManager.restore()
 
@@ -260,16 +263,20 @@ class MainActivity :
 		handleIntent(intent)
 
 		// Подключение при запуске приложения (не при повороте экрана и не при возврате из фона).
-		if (savedInstanceState == null && Settings.connectOnLaunch) {
+		if (!showWelcome && savedInstanceState == null && Settings.connectOnLaunch) {
 			launch {
 				delay(600)
 				if (CheckServiceRunner.serviceStatus.value == Status.Stopped) startService(checkProfiles = true)
 			}
 		}
 
-		setContent {
+			setContent {
 				Theme {
-					App()
+					if (showWelcome) {
+						WelcomeScreen(onFinished = { showWelcome = false })
+					} else {
+						App()
+					}
 				}
 			}
 		}
@@ -1188,6 +1195,7 @@ class MainActivity :
 							} else if (currentServiceStatus == Status.Stopped) {
 							FloatingActionButton(
 								onClick = { startService() },
+								modifier = Modifier.size(76.dp),
 								containerColor = MaterialTheme.colorScheme.primaryContainer,
 								contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
 							) {
@@ -1258,7 +1266,7 @@ class MainActivity :
 								},
 								containerColor = MaterialTheme.colorScheme.primaryContainer,
 								contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-								modifier = Modifier.height(64.dp),
+								modifier = Modifier.height(86.dp),
 							)
 						}
 					}
@@ -1276,12 +1284,12 @@ class MainActivity :
 							shape = RoundedCornerShape(24.dp),
 							containerColor = MaterialTheme.colorScheme.primaryContainer,
 							contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-							modifier = Modifier.size(80.dp),
+							modifier = Modifier.size(108.dp),
 						) {
 							Icon(
 								imageVector = Icons.Default.PlayArrow,
 								contentDescription = stringResource(R.string.action_start),
-								modifier = Modifier.size(36.dp),
+								modifier = Modifier.size(48.dp),
 							)
 						}
 					}

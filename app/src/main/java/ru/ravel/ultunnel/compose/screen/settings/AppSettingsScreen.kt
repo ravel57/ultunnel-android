@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Sync
@@ -119,6 +120,7 @@ fun AppSettingsScreen(
     var connectOnLaunch by remember { mutableStateOf(Settings.connectOnLaunch) }
     var autoRecovery by remember { mutableStateOf(Settings.autoRecoveryEnabled) }
     var autoBestServer by remember { mutableStateOf(Settings.autoBestServer) }
+    var anonymousDataConsent by remember { mutableStateOf(Settings.anonymousDataConsent) }
     var eventNotifications by remember { mutableStateOf(Settings.eventNotifications) }
 
     var subscriptionAutoUpdate by remember { mutableStateOf(Settings.subscriptionAutoUpdate) }
@@ -264,6 +266,27 @@ fun AppSettingsScreen(
                     }
                 }
             }
+        }
+
+        SectionHeader(stringResource(R.string.app_section_privacy))
+        SettingsCard {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.anonymous_data_consent_title)) },
+                supportingContent = { Text(stringResource(R.string.anonymous_data_consent_description)) },
+                leadingContent = {
+                    Icon(Icons.Outlined.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                },
+                trailingContent = {
+                    Switch(
+                        checked = anonymousDataConsent,
+                        onCheckedChange = { checked ->
+                            anonymousDataConsent = checked
+                            Settings.anonymousDataConsent = checked
+                        },
+                    )
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
         }
 
         // Launch Section

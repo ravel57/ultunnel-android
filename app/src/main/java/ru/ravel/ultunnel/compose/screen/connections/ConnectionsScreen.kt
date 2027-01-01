@@ -29,6 +29,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +61,7 @@ import ru.ravel.ultunnel.R
 import ru.ravel.ultunnel.compat.LazyColumnCompat
 import ru.ravel.ultunnel.compat.rememberOverscrollEffectCompat
 import ru.ravel.ultunnel.compose.model.Connection
+import ru.ravel.ultunnel.compose.model.ConnectionRouteFilter
 import ru.ravel.ultunnel.compose.model.ConnectionSort
 import ru.ravel.ultunnel.compose.model.ConnectionStateFilter
 import ru.ravel.ultunnel.compose.topbar.LocalScaffoldPadding
@@ -121,7 +123,8 @@ fun ConnectionsPage(
 
             Box {
                 FilterChip(
-                    selected = uiState.stateFilter != ConnectionStateFilter.Active,
+                    selected = uiState.stateFilter != ConnectionStateFilter.Active ||
+                        uiState.routeFilter != ConnectionRouteFilter.All,
                     onClick = { showStateMenu = true },
                     label = {
                         Text(
@@ -174,6 +177,26 @@ fun ConnectionsPage(
                             }
                         },
                     )
+                    HorizontalDivider()
+                    for (route in ConnectionRouteFilter.entries) {
+                        val label = when (route) {
+                            ConnectionRouteFilter.All -> R.string.connection_route_all
+                            ConnectionRouteFilter.Proxy -> R.string.connection_route_proxy
+                            ConnectionRouteFilter.Direct -> R.string.connection_route_direct
+                        }
+                        DropdownMenuItem(
+                            text = { Text(stringResource(label)) },
+                            onClick = {
+                                viewModel.setRouteFilter(route)
+                                showStateMenu = false
+                            },
+                            leadingIcon = {
+                                if (uiState.routeFilter == route) {
+                                    Icon(Icons.Default.Check, contentDescription = null)
+                                }
+                            },
+                        )
+                    }
                 }
             }
 
@@ -186,6 +209,18 @@ fun ConnectionsPage(
                     expanded = showSortMenu,
                     onDismissRequest = { showSortMenu = false },
                 ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.connection_sort_name)) },
+                        onClick = {
+                            viewModel.setSort(ConnectionSort.ByName)
+                            showSortMenu = false
+                        },
+                        leadingIcon = {
+                            if (uiState.sort == ConnectionSort.ByName) {
+                                Icon(Icons.Default.Check, contentDescription = null)
+                            }
+                        },
+                    )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.connection_sort_date)) },
                         onClick = {

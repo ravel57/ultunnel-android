@@ -510,8 +510,8 @@ fun LogScreen(
             } else {
                 // Log list
                 val bottomPadding = when {
-                    showStartFab -> 112.dp
-                    showStatusBar -> 74.dp
+                    showStartFab -> 140.dp
+                    showStatusBar -> 102.dp
                     else -> 0.dp
                 }
                 LazyColumn(
@@ -859,8 +859,8 @@ fun LogScreen(
         val padFabVisible = isTablet && (showStartFab || showStatusBar)
         val fabBottomPadding = when {
             padFabVisible -> 20.dp + 64.dp + 16.dp
-            showStartFab -> 112.dp
-            showStatusBar -> 74.dp
+            showStartFab -> 140.dp
+            showStatusBar -> 102.dp
             else -> 16.dp
         }
         val fabEndPadding = if (isTablet) 20.dp else 16.dp

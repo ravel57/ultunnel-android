@@ -25,6 +25,13 @@ class VPNService :
 	PlatformInterfaceWrapper {
 	companion object {
 		private const val TAG = "VPNService"
+
+		@Volatile
+		private var instance: VPNService? = null
+
+		internal fun protectCheckSocket(fd: Int) {
+			instance?.autoDetectInterfaceControl(fd)
+		}
 	}
 
 	private val service = BoxService(this, this)
@@ -39,7 +46,13 @@ class VPNService :
 		return service.onBind()
 	}
 
+	override fun onCreate() {
+		super.onCreate()
+		instance = this
+	}
+
 	override fun onDestroy() {
+		if (instance === this) instance = null
 		service.onDestroy()
 	}
 

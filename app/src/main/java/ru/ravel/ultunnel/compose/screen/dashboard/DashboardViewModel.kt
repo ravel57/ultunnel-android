@@ -1,6 +1,9 @@
 package ru.ravel.ultunnel.compose.screen.dashboard
 
 import androidx.lifecycle.viewModelScope
+import androidx.preference.PreferenceDataStore
+import ru.ravel.ultunnel.constant.SettingsKey
+import ru.ravel.ultunnel.database.preference.OnPreferenceDataStoreChangeListener
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.OutboundGroup
 import io.nekohasekai.libbox.StatusMessage
@@ -23,6 +26,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONException
 import ru.ravel.ultunnel.bg.BoxService
+import ru.ravel.ultunnel.bg.DefaultNetworkMonitor
 import ru.ravel.ultunnel.compose.base.BaseViewModel
 import ru.ravel.ultunnel.compose.base.UiEvent
 import ru.ravel.ultunnel.constant.Status
@@ -37,6 +41,7 @@ import ru.ravel.ultunnel.utils.HTTPClient
 import ru.ravel.ultunnel.utils.RemoteControlManager
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import ru.ravel.ultunnel.utils.OlcrtcDocumentClient
 import ru.ravel.ultunnel.utils.ProfileCheckConfigBuilder
 import ru.ravel.ultunnel.utils.speedtest.ServerRatingManager
 import ru.ravel.ultunnel.utils.CheckServiceRunner
@@ -79,10 +84,14 @@ data class ProfileCheckResult(
 	val message: String,
 )
 
+// UI action only: never stored as a real profile ID.
+const val BEST_PROFILE_ID = -2L
+
 data class DashboardUiState(
 	val serviceStatus: Status = Status.Stopped,
 	val profiles: List<Profile> = emptyList(),
 	val selectedProfileId: Long = -1L,
+	val autoBestServer: Boolean = false,
 	val selectedProfileName: String? = null,
 	val pendingProfileSwitchId: Long? = null,
 	val isLoading: Boolean = false,
@@ -151,7 +160,7 @@ data class DashboardUiState(
 
 class DashboardViewModel :
 	BaseViewModel<DashboardUiState, UiEvent>(),
-	CommandClient.Handler {
+	CommandClient.Handler, OnPreferenceDataStoreChangeListener {
 	private val _serviceStatus = MutableStateFlow(Status.Stopped)
 	val serviceStatus: StateFlow<Status> = _serviceStatus.asStateFlow()
 
@@ -183,6 +192,7 @@ class DashboardViewModel :
 	init {
 		loadProfiles()
 		ProfileManager.registerCallback(::onProfilesChanged)
+		Settings.dataStore.registerChangeListener(this)
 
 		viewModelScope.launch {
 			combine(
@@ -211,7 +221,12 @@ class DashboardViewModel :
 	override fun onCleared() {
 		super.onCleared()
 		ProfileManager.unregisterCallback(::onProfilesChanged)
+		Settings.dataStore.unregisterChangeListener(this)
 		commandClient.disconnect()
+	}
+
+	override fun onPreferenceDataStoreChanged(store: PreferenceDataStore, key: String) {
+		if (key == SettingsKey.AUTO_BEST_SERVER || key == SettingsKey.SELECTED_PROFILE) loadProfiles()
 	}
 
 	private fun onProfilesChanged() {
@@ -223,12 +238,14 @@ class DashboardViewModel :
 			try {
 				val profiles = ProfileManager.list()
 				val selectedId = Settings.selectedProfile
+				val autoBest = Settings.autoBestServer
 
 				withContext(Dispatchers.Main) {
 					updateState {
 						copy(
 							profiles = profiles,
 							selectedProfileId = selectedId,
+							autoBestServer = autoBest,
 							selectedProfileName = profiles.find { it.id == selectedId }?.name,
 						)
 					}
@@ -306,7 +323,7 @@ class DashboardViewModel :
 	}
 
 	fun selectProfile(profileId: Long) {
-		if (currentState.isLoading || profileId == currentState.selectedProfileId) return
+		if (currentState.isLoading || (profileId == currentState.selectedProfileId && !currentState.autoBestServer)) return
 		if (_serviceStatus.value == Status.Started) {
 			updateState { copy(pendingProfileSwitchId = profileId) }
 			return
@@ -331,9 +348,22 @@ class DashboardViewModel :
 		viewModelScope.launch(Dispatchers.IO) {
 			try {
 				updateState { copy(isLoading = true) }
-				val profile = ProfileManager.get(profileId) ?: return@launch
-
-				Settings.selectedProfile = profileId
+				val bestMode = profileId == BEST_PROFILE_ID
+				Settings.autoBestServer = bestMode
+				val profile = if (bestMode) {
+					ServerRatingManager.bestProfileOrMeasure()
+				} else {
+					ProfileManager.get(profileId)
+				}
+				if (profile == null) {
+					if (bestMode) sendGlobalEvent(UiEvent.ErrorMessage(
+						ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.auto_best_server_no_working_profile),
+					))
+					return@launch
+				}
+				// A settings change made while measuring takes precedence over this result.
+				if (bestMode && !Settings.autoBestServer) return@launch
+				Settings.selectedProfile = profile.id
 				applySelectedProfile()
 
 				withContext(Dispatchers.Main) {
@@ -865,6 +895,8 @@ class DashboardViewModel :
 					}
 				}
 
+				// Только olcRTC-профили дополнительно обновляют комнату из Яндекс.Документа.
+				OlcrtcDocumentClient.refreshProfiles(profiles, DefaultNetworkMonitor.defaultNetwork)
 				// Один общий конфиг: на каждый профиль свой локальный mixed-инбаунд.
 				val builtConfig = ProfileCheckConfigBuilder.build(profiles)
 
@@ -924,7 +956,7 @@ class DashboardViewModel :
 								}
 							}
 						}
-						// До выхода из run: при восстановлении VPN автовыбор уже увидит новый рейтинг.
+						// Сохраняем рейтинг до завершения проверки.
 						val ranked = latencies.entries.sortedBy { it.value }
 							.mapNotNull { (id, _) -> profiles.firstOrNull { it.id == id }?.name }
 						if (ranked.isNotEmpty()) ProfileRanking.update(ranked)
@@ -932,7 +964,6 @@ class DashboardViewModel :
 				} catch (e: CheckServiceRunner.BusyException) {
 					throw e
 				} catch (e: IllegalStateException) {
-					// VPN не остановился или сервис проверки не поднялся.
 					val message = e.message ?: ru.ravel.ultunnel.Application.localizedString(ru.ravel.ultunnel.R.string.profile_check_service_failed)
 					withContext(Dispatchers.Main) {
 						builtConfig.ports.keys.forEach { profileId ->
